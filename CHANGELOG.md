@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New `Tools~/metica-qa/` (Python CLI, outside Unity): `metica-qa run` installs the build, captures raw
+  `adb logcat -v threadtime` per app launch and checks every Metica QA step on it: fresh start, AdMob,
+  AppLovin, remote switch, Metica revenue lines, and the 5x5 test as Trial and Holdout
+  (`setprop debug.metica.test_user_id`). Writes `qa-runs/<package>/<version>/<time>/` with
+  `summary.md`; resets the device props however the run ends; `--resume` skips passed steps.
+  Screenshots, Adjust matching and the dashboard come next.
 - Remote switch, JSON (AdsSettings): `RemoteConfiguration` gets an empty `MainAdNetwork` string field,
   so `DefaultRemoteSettings` and Firebase → Remote → ClipboardJson carry the key. Left empty (its
   tooltip says so): the in-app `AdsSettings` must not change a device. Converting to Parameter removes

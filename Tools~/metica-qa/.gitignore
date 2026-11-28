@@ -1,0 +1,9 @@
+# Run output: screenshots, raw device logs (device ids, tokens)
+qa-runs/
+
+# Metica dashboard login (build step 4)
+storage_state.json
+
+__pycache__/
+*.egg-info/
+.pytest_cache/

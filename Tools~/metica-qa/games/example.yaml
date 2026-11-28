@@ -1,0 +1,63 @@
+# Every key metica-qa reads, with its default. Copy to games/<package>.yaml and keep
+# only what differs. Only `package` is required.
+
+package: com.example.game
+name: Example Game
+apk: null                       # or pass --apk; a relative path is relative to this file
+
+# How ads are shown:
+#   auto   QA hook when the build has it, else taps below where set, else asks the tester
+#   hook   GDSDK QA hook only (docs/gdsdk-qa-hook.md)
+#   taps   screen taps only (FRAGILE)
+#   manual the tester shows each ad; the runner waits for the log line
+driver: auto
+
+# Metica test users, set with: adb shell setprop debug.metica.test_user_id "<id>"
+test_user_prop: debug.metica.test_user_id
+test_user_ids:
+  trial: metica-force-test
+  holdout: metica-force-holdout
+
+# FRAGILE: tap coordinates break when the game's UI, device or resolution changes.
+# Each tap is [x, y] or [x, y, seconds_to_wait_after]. Find them with
+# Settings > Developer options > Pointer location.
+taps: {}
+#  interstitial: [[540, 1650]]
+#  rewarded: [[540, 1820, 2.0]]
+#  mrec: [[300, 900]]
+#  close: [[1010, 90]]          # an ad's close button, tried after Back presses fail
+
+# Ad formats the game has. The Metica step expects a revenue line for each.
+formats: [banner, interstitial, rewarded, mrec]
+
+admob:
+  required: [init, banner_loaded, appopen_showed]
+applovin:
+  required: [banner_showing, max_banner]
+  optional: [max_mrec]
+
+retries:
+  no_fill: 3                    # extra attempts when an ad does not show
+
+timeouts:                       # seconds
+  fresh: 90
+  relaunch: 60
+  admob: 60
+  applovin: 60
+  remote: 120
+  ad: 45
+  ad_manual: 180
+  ad_close: 60
+  impression: 15
+
+watch:                          # seconds a full-screen ad stays up before Back is pressed
+  interstitial: 6
+  rewarded: 32
+  app_open: 4
+
+interstitial_cooldown: 0        # seconds between interstitials when there is no QA hook
+app_open_background: 3          # seconds in the background before coming back (app open ad)
+
+proxy_ip: null                  # build step 3 (Adjust)
+validator_path: null            # gd-ad-sdk-validator checkout, if not next to this repo
+adb: null                       # path to adb, if not on PATH

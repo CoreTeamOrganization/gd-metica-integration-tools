@@ -1,0 +1,11 @@
+# Animal Makeover ASMR. Defaults: games/example.yaml.
+package: com.kkz.animal.skincare.games
+name: Animal Makeover ASMR
+
+test_user_ids:
+  trial: metica-force-test
+  holdout: metica-force-holdout
+
+# No QA hook yet: auto falls back to taps (none set) and then asks the tester.
+driver: auto
+taps: {}

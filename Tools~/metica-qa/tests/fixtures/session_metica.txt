@@ -1,0 +1,15 @@
+--------- beginning of main
+11-28 14:30:00.101  4321  4321 I Unity   : Initializing GDMonetization v6.2.1
+11-28 14:30:00.150  4321  4350 I Unity   : Initializing Metica SDK v2.45.6.
+11-28 14:30:00.200  9999  9999 W Monetization: [SDK] Using AppLovin as main AdNetwork (Unassigned)
+11-28 14:30:00.300  4321  4350 W Monetization: [SDK] Session Count : 2
+11-28 14:30:00.310  4321  4350 W Monetization: [SDK] Using Metica as main AdNetwork (Metica)
+11-28 14:30:02.500  4321  4377 E YandexAds: [Integration] MISSING ADAPTERS: mintegral, vungle
+11-28 14:30:02.501  4321  4377 E YandexAds: [Integration] MISSING ADAPTERS: mintegral, vungle
+11-28 14:30:05.000  4321  4350 I Monetization: [Metica] Banner revenue paid - AdUnit: 624e5a5af1b08836, Revenue: 0.000123456, Network: APPLOVIN_EXCHANGE
+11-28 14:30:20.111  4321  4350 I Monetization: [Metica] Interstitial revenue paid - AdUnit: 8c56fd34adb0ca86, Revenue: 0.006855222, Network: Google AdMob, Placement: level_end
+11-28 14:30:20.180  4321  4321 I Unity   : [MeticaAnalytics] LogImpressionEvent: 0.006855222, Interstitial, 8c56fd34adb0ca86, Google AdMob
+11-28 14:30:40.900  4321  4350 I Monetization: [Metica] Rewarded revenue paid - AdUnit: 3f1e2d, Revenue: 1.2E-5, Network: Unity Ads
+11-28 14:30:50.000  4321  4350 I Unity   : [Metica] MRec revenue paid - AdUnit: aa11, Revenue: 0.0001, Network: APPLOVIN_EXCHANGE
+11-28 14:30:51.000  4321  4350 E Unity   : NullReferenceException: Object reference not set to an instance of an object
+11-28 14:30:52.000  9999  9999 E Other   : some other app failing

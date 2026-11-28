@@ -94,5 +94,7 @@ Editor/
                             gradleTemplate.properties
   Ads/                     AdsFlow (its two step lists) + steps, templates, stock GD SDK copies
   Analytics/               AnalyticsFlow + steps, the abstractions and genre creator packages
+Tools~/
+  metica-qa/               device QA CLI (Python, ignored by Unity): see its README
 ```
 
