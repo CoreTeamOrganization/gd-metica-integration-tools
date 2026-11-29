@@ -1,5 +1,5 @@
 """5. Metica ads, while Metica is main.
-Logcat filters: revenue (every format), interstitial (LogImpressionEvent)."""
+Logcat searches: revenue (every format), interstitial (LogImpressionEvent)."""
 
 from metica_qa import patterns as P
 from metica_qa.steps.base import Context, StepRun
@@ -25,9 +25,8 @@ def run(ctx: Context, r: StepRun) -> None:
         label = f"[Metica] {name} revenue paid - AdUnit: …, Revenue: …, Network: …"
         if ctx.record(r, P.METICA_REVENUE, found, s, ctx.cfg.timeout("ad"), label=label,
                       missing=ctx.ad_problem):
-            proof += ctx.refs(s, found[:1])
-    ctx.state.shot(r.key, "metica_revenue", session_file=s.path.name, filter=P.FILTERS["revenue"], proof=proof)
+            proof += ctx.lines(found[:1])
+    ctx.shoot(r, "metica_revenue", P.FILTERS["revenue"], proof)
     if "interstitial" in ctx.cfg.formats:
         imp = ctx.expect(r, P.METICA_IMPRESSION_INTERSTITIAL, ctx.cfg.timeout("impression"))
-        ctx.state.shot(r.key, "metica_interstitial", session_file=s.path.name, filter=P.FILTERS["interstitial"],
-                       proof=ctx.refs(s, imp[:1]))
+        ctx.shoot(r, "metica_interstitial", P.FILTERS["interstitial"], ctx.lines(imp[:1]))

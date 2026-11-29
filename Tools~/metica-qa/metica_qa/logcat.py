@@ -84,7 +84,8 @@ class LogSession:
         self.lines: list[LogLine] = []
         self.pids: set[str] = set()
         self.main: Optional[str] = None       # "AppLovin" / "Metica" once the app said so
-        self.hook: Optional[bool] = None
+        self.camera_pid = ""                  # the process the Logcat window follows for this session
+        self.camera_error = ""
         self.started = 0.0
         self.ended = 0.0
         self.raw_count = 0
@@ -214,5 +215,6 @@ class LogSession:
 
     def to_json(self) -> dict:
         return {"label": self.label, "file": self.path.name, "pids": sorted(self.pids), "main": self.main,
+                "camera_pid": self.camera_pid, "camera_error": self.camera_error,
                 "started": self.started, "ended": self.ended, "raw_lines": self.raw_count,
                 "error": self.error}

@@ -1,4 +1,4 @@
-"""2. AdMob ads, while AppLovin is main. Logcat filter: [admob]."""
+"""2. AdMob ads, while AppLovin is main. Logcat search: [admob]."""
 
 from metica_qa import patterns as P
 from metica_qa.steps.base import Context, StepRun
@@ -19,5 +19,5 @@ def run(ctx: Context, r: StepRun) -> None:
         if not found and key == "appopen_showed":
             found = ctx.show_ad(r, "app_open", pat)
         if ctx.record(r, pat, found, s, t, missing=ctx.ad_problem):
-            proof += ctx.refs(s, found[:1])
-    ctx.state.shot(r.key, "admob", session_file=s.path.name, filter=P.FILTERS["admob"], proof=proof)
+            proof += ctx.lines(found[:1])
+    ctx.shoot(r, "admob", P.FILTERS["admob"], proof)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- metica-qa screenshots: new `Tools~/metica-qa/unity-logcat-camera/` Unity project (the Logcat Camera)
+  drives Unity's Android Logcat window (pinned 1.4.7) by reflection over a localhost HTTP server:
+  device, the app's process after every launch, search text, proof rows selected, then a screen
+  capture. Each step takes its screenshots while its session is in the window; a failed one fails the
+  step. `metica-qa camera-selftest` takes one to check the setup; `--no-camera` skips them.
 - New `Tools~/metica-qa/` (Python CLI, outside Unity): `metica-qa run` installs the build, captures raw
   `adb logcat -v threadtime` per app launch and checks every Metica QA step on it: fresh start, AdMob,
   AppLovin, remote switch, Metica revenue lines, and the 5x5 test as Trial and Holdout

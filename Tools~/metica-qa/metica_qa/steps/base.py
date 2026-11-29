@@ -7,11 +7,14 @@ import time
 from typing import Callable, Optional
 
 from metica_qa import patterns as P
+from metica_qa.camera_client import CameraError, row_of
 from metica_qa.checks import ref
 from metica_qa.config import FULLSCREEN, Config
 from metica_qa.driver import LABEL, Driver
-from metica_qa.logcat import Found, LogSession, Where
-from metica_qa.state import RunState
+from metica_qa.logcat import Found, LogLine, LogSession, Where
+from metica_qa.state import NO_CAMERA, RunState
+
+FOLLOW_WAIT = 20.0   # s for a launched app's process to appear, so the Logcat window can select it
 
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 
@@ -67,12 +70,14 @@ class StepRun:
 
 
 class Context:
-    def __init__(self, adb, cfg: Config, driver: Driver, state: RunState, say: Callable[[str], None] = print):
+    def __init__(self, adb, cfg: Config, driver: Driver, state: RunState, say: Callable[[str], None] = print,
+                 camera=None):
         self.adb = adb
         self.cfg = cfg
         self.driver = driver
         self.state = state
         self.say = say
+        self.camera = camera        # camera_client.Camera, or None for --no-camera
         self.session: Optional[LogSession] = None
         self.ad_problem = ""        # why the last show_ad() got nothing
 
@@ -92,7 +97,33 @@ class Context:
             self.adb.launch_clean()
         else:
             self.adb.launch()
+        self.follow(s)
         return s
+
+    def follow(self, s: LogSession) -> None:
+        """Point the Logcat window at the new process, so it reads this session from its first line.
+
+        A failure here is kept on the session: each screenshot of it then fails with the reason.
+        """
+        s.camera_pid = ""
+        s.camera_error = ""
+        if self.camera is None:
+            return
+        deadline = Deadline(FOLLOW_WAIT)
+        pid = ""
+        while not pid and deadline.left() > 0:
+            pid = self.adb.main_pid()
+            if not pid:
+                time.sleep(0.3)
+        if not pid:
+            s.camera_error = f"the app's process did not appear within {FOLLOW_WAIT:.0f} s of the launch"
+            return
+        try:
+            self.camera.select_process(self.cfg.package, int(pid))
+            s.camera_pid = pid
+        except CameraError as e:
+            s.camera_error = str(e)
+            self.say(f"  Logcat Camera: {e}")
 
     def end_session(self) -> None:
         if self.session is not None:
@@ -131,9 +162,48 @@ class Context:
         r.note(f"Ran in {s.path.name} ({net} is main).")
         return s
 
+    # -- screenshots --
+    def shoot(self, r: StepRun, name: str, search: str, proof: list[LogLine]) -> dict:
+        """One Logcat window screenshot of the current session: `search` typed in, `proof` rows selected.
+
+        Taken now, while the session is the one in the window: the next session clears the device log.
+        The screenshot is evidence, so a failed one fails the step.
+        """
+        s = self.session
+        entry = self.state.shot(r.key, name, session_file=s.path.name, filter=search,
+                                proof=[ref(s.path.name, ln) for ln in proof])
+        if self.camera is None:
+            entry["status"] = NO_CAMERA
+            return entry
+        label = f"Screenshot {entry['file']} (search '{search}')"
+        hidden = [ln for ln in proof if search.lower() not in ln.msg.lower()]
+        try:
+            if hidden:
+                raise CameraError(f"proof line {s.path.name}:{hidden[0].lineno} does not contain '{search}', so the "
+                                  "window would not show it")
+            if not s.camera_pid:
+                raise CameraError(s.camera_error or "the Logcat window is not following this session's process")
+            self.camera.set_filter(search)
+            if proof:
+                self.camera.highlight([row_of(ln) for ln in proof])
+            res = self.camera.capture(self.state.folder / entry["file"])
+        except CameraError as e:
+            entry["status"] = f"failed: {e}"
+            r.add(label, False, str(e))
+            return entry
+        entry["status"] = "ok" if proof else "ok (no proof line to select)"
+        entry["capture"] = {k: res.get(k) for k in ("width", "height", "scale", "window", "rows", "indices")}
+        r.add(label, True, "" if proof else "nothing to select: the check above failed")
+        self.state.save()
+        return entry
+
     # -- checks --
     def refs(self, s: LogSession, found: list[Found]) -> list[dict]:
         return [ref(s.path.name, ln) for ln, _ in found]
+
+    @staticmethod
+    def lines(found: list[Found]) -> list[LogLine]:
+        return [ln for ln, _ in found]
 
     def why_missing(self, s: LogSession, pattern: P.Pattern, timeout: float, count: int = 1, got: int = 0,
                     since: int = 0) -> str:

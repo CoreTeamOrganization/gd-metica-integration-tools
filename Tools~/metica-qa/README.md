@@ -5,9 +5,9 @@ in one folder. Pass/fail always comes from the raw device log, never from a scre
 
 Lives in `Tools~/` so Unity ignores it.
 
-**Built so far:** build step 1: runner, raw log capture, pass/fail checks. Screenshots (the Unity
-Logcat Camera), Adjust matching and the Metica dashboard come in steps 2–4. Until then, the
-summary lists each screenshot as *pending*.
+**Built so far:** build steps 1–2: runner, raw log capture, pass/fail checks, and Logcat window
+screenshots through the [Logcat Camera](unity-logcat-camera/README.md). Adjust matching and the
+Metica dashboard come in steps 3–4.
 
 ## Set up
 
@@ -20,6 +20,8 @@ python3 -m venv venv && venv/bin/pip install -e '.[test]'
 - A checkout of [gd-ad-sdk-validator](https://github.com/CoreTeamOrganization/gd-ad-sdk-validator)
   **next to this repo** (or `GD_AD_SDK_VALIDATOR=/path`). metica-qa reuses its `devicelog.py` for the
   app's process ids, relaunch, `pm clear` and crash checks.
+- For screenshots: the [Logcat Camera](unity-logcat-camera/README.md) project open in Unity, then
+  check it once with `metica-qa camera-selftest --package <package>` while the game runs.
 
 ## Run
 
@@ -27,6 +29,8 @@ python3 -m venv venv && venv/bin/pip install -e '.[test]'
 venv/bin/metica-qa run --config games/com.kkz.animal.skincare.games.yaml --apk ~/builds/animal.apk --device R58M12ABC
 venv/bin/metica-qa run --package com.kkz.animal.skincare.games --steps remote,metica    # games/<package>.yaml
 venv/bin/metica-qa run --package com.kkz.animal.skincare.games --resume                 # continue the last run
+venv/bin/metica-qa run --package com.kkz.animal.skincare.games --no-camera              # log checks only
+venv/bin/metica-qa camera-selftest --package com.kkz.animal.skincare.games              # one screenshot to check
 venv/bin/metica-qa check qa-runs/…/logcat_02_remote_relaunch.txt --pid 4321            # checks on a saved log
 venv/bin/metica-qa devices
 ```
@@ -54,6 +58,12 @@ Steps, in the order they run (`--steps` picks some; `fresh` runs first whenever 
   2 s, since they change on every relaunch. The raw file keeps every line.
 - **Always reset.** `debug.metica.test_user_id` and `debug.gdsdk.qa` are set back to `""` however the
   run ends (error, Ctrl-C, kill). Build step 3 adds the proxy reset to the same list.
+- **Screenshots.** Each one is taken during its step, while that session is the one in the Logcat
+  window (the next launch clears the device log): the search text typed in, the proof rows
+  selected, then a capture. After every launch the window is pointed at the new process id.
+  A screenshot that fails is a failed check of its step, with the camera's reason. The runner
+  uses Unity's adb, grows the device log buffer to 16 MB (`adb logcat -G`, until reboot), and
+  stops before the run if the camera is not ready.
 - **Extra checks.** Error/fatal lines from the game and `[Integration] MISSING ADAPTERS` are
   listed under *Flags*. `Initializing GDMonetization vX` and `Initializing Metica SDK vX` give the
   SDK versions.
@@ -64,7 +74,7 @@ Steps, in the order they run (`--steps` picks some; `fresh` runs first whenever 
 qa-runs/<package>/<app_version>/<YYYYmmdd-HHMMSS>/
   logcat_01_fresh.txt          raw `adb logcat -v threadtime`, one file per app launch
   logcat_02_remote_relaunch.txt
-  01_admob.png …               numbered screenshots (from build step 2)
+  01_admob.png …               numbered Logcat window screenshots
   run.json                     steps, checks, sessions; what --resume reads
   summary.md                   pass/fail per step, device, Android, SDK versions, proof lines
 ```

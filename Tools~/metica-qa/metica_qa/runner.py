@@ -9,6 +9,7 @@ from typing import Callable, Optional
 
 from metica_qa import checks
 from metica_qa.adb import Adb, AdbError, find_adb, list_devices
+from metica_qa.camera_client import CameraError
 from metica_qa.cleanup import Cleanup
 from metica_qa.config import Config
 from metica_qa.driver import Driver, DriverError
@@ -35,9 +36,37 @@ def pick_serial(adb_path: str, serial: Optional[str]) -> str:
     return ready[0]
 
 
-def make_adb(cfg: Config, serial: Optional[str]) -> Adb:
-    path = find_adb(cfg.data.get("adb"))
+def adb_path(cfg: Config, unity_adb: str = "", say: Callable[[str], None] = print) -> str:
+    """The adb to use. With the Logcat Camera, Unity's own adb: two different adb versions on one
+    machine keep killing each other's server, and the Logcat window loses the device each time."""
+    if cfg.data.get("adb"):
+        path = find_adb(cfg.data["adb"])
+        if unity_adb and Path(unity_adb).resolve() != Path(path).resolve():
+            say(f"  warning: config adb {path} is not Unity's ({unity_adb}); if their versions differ, the "
+                "Logcat window will keep disconnecting.")
+        return path
+    if unity_adb and Path(unity_adb).is_file():
+        say(f"Using Unity's adb (the Logcat window's): {unity_adb}")
+        return unity_adb
+    return find_adb(None)
+
+
+def make_adb(cfg: Config, serial: Optional[str], unity_adb: str = "", say: Callable[[str], None] = print) -> Adb:
+    path = adb_path(cfg, unity_adb, say)
     return Adb(path, pick_serial(path, serial), cfg.package, cfg.data.get("validator_path"))
+
+
+def start_camera(camera, adb: Adb, say: Callable[[str], None]) -> dict:
+    """Logcat window open, on this device, every line shown. Returns what goes in run.json."""
+    camera.show()
+    dev = camera.set_device(adb.serial)
+    for change in dev.get("changed") or []:
+        say(f"  Logcat window: {change}")
+    adb.logcat_buffer("16M")
+    info = camera.info
+    return {"url": camera.url, "logcat_package": info.get("packageVersion"), "unity": info.get("unityVersion"),
+            "platform": info.get("platform"), "pixels_per_point": info.get("pixelsPerPoint"),
+            "device": dev.get("device"), "adb": adb.path}
 
 
 def finish(state: RunState) -> None:
@@ -62,14 +91,19 @@ def finish(state: RunState) -> None:
 
 def run(cfg: Config, *, serial: Optional[str] = None, steps: Optional[list[str]] = None,
         resume: Optional[str | bool] = None, out: Path = Path("qa-runs"), install: bool = True,
-        adb: Optional[Adb] = None, say: Callable[[str], None] = print) -> tuple[int, Optional[RunState]]:
-    """Returns (exit code, state). 0 = every step that ran passed."""
+        adb: Optional[Adb] = None, camera=None,
+        say: Callable[[str], None] = print) -> tuple[int, Optional[RunState]]:
+    """Returns (exit code, state). 0 = every step that ran passed.
+
+    `camera`: a camera_client.Camera for Logcat window screenshots, or None (--no-camera)."""
     keys = resolve(steps)
     try:
-        adb = adb or make_adb(cfg, serial)
+        unity_adb = camera.probe().get("adbPath", "") if camera is not None else ""
+        adb = adb or make_adb(cfg, serial, unity_adb, say)
         adb.dl          # fail now, not mid-run, if the validator checkout is missing
         adb.ensure_connected()
-    except (AdbError, ValidatorMissing) as e:
+        camera_meta = start_camera(camera, adb, say) if camera is not None else None
+    except (AdbError, ValidatorMissing, CameraError) as e:
         raise RunError(str(e)) from e
 
     if resume:
@@ -97,8 +131,9 @@ def run(cfg: Config, *, serial: Optional[str] = None, steps: Optional[list[str]]
         state = RunState.create(out, cfg.package, name, meta)
         say(f"Run folder: {state.folder}")
 
+    state.data["meta"]["camera"] = camera_meta
     driver = Driver(adb, cfg, say)
-    ctx = Context(adb, cfg, driver, state, say)
+    ctx = Context(adb, cfg, driver, state, say, camera)
     todo = [(k, t, fn) for k, t, fn in STEPS if k in keys]
     cleanup = Cleanup(say)
     try:

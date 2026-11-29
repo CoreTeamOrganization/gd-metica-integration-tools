@@ -22,7 +22,8 @@ from metica_qa import __version__
 FILE = "run.json"
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
-PENDING_CAMERA = "pending: Logcat Camera comes in build step 2"
+PENDING = "pending"
+NO_CAMERA = "skipped: --no-camera"
 PENDING_DASHBOARD = "pending: dashboard capture comes in build step 4"
 
 
@@ -66,10 +67,9 @@ class RunState:
         return runs[-1].parent if runs else None
 
     def save(self) -> None:
-        doc = dict(self.data)
-        doc["sessions"] = self.sessions()
+        self.data["sessions"] = self.sessions()
         tmp = self.folder / (FILE + ".tmp")
-        tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, self.folder / FILE)
 
     # -- sessions --
@@ -94,7 +94,7 @@ class RunState:
         return max(nums, default=0) + 1
 
     def shot(self, step: str, name: str, *, session_file: Optional[str], filter: Optional[str],
-             proof: list[dict], kind: str = "logcat", status: str = PENDING_CAMERA) -> dict:
+             proof: list[dict], kind: str = "logcat", status: str = PENDING) -> dict:
         n = self._next_shot_number()
         entry = {"n": n, "file": f"{n:02d}_{safe(name)}.png", "step": step, "kind": kind,
                  "session": session_file, "filter": filter, "proof": proof, "status": status}

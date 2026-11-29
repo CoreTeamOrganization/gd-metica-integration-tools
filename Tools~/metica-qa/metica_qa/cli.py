@@ -1,6 +1,7 @@
 """metica-qa command line.
 
     metica-qa run --config games/<package>.yaml --apk game.apk --device R58M… [--steps remote,admob] [--resume]
+    metica-qa camera-selftest --package <package> --device R58M… [--search "as main"]
     metica-qa check logcat.txt [--pid 1234]
     metica-qa devices
 """
@@ -11,8 +12,11 @@ import argparse
 import sys
 from pathlib import Path
 
+from datetime import datetime
+
 from metica_qa import __version__
 from metica_qa.adb import AdbError, find_adb, list_devices
+from metica_qa.camera_client import DEFAULT_URL, Camera, CameraError, row_of
 from metica_qa.config import DRIVERS, Config, ConfigError
 from metica_qa.steps import KEYS
 
@@ -47,10 +51,55 @@ def cmd_run(args) -> int:
         steps = [s.strip() for s in args.steps.split(",") if s.strip()] if args.steps else None
         if cfg.apk and not Path(cfg.apk).is_file() and not args.no_install and not args.resume:
             raise ConfigError(f"APK not found: {cfg.apk}")
+        camera = None if args.no_camera else Camera(args.camera)
         code, _ = run(cfg, serial=args.device, steps=steps, resume=args.resume, out=Path(args.out),
-                      install=not args.no_install, say=say)
+                      install=not args.no_install, camera=camera, say=say)
         return code
-    except (ConfigError, ValueError, RunError, AdbError) as e:
+    except (ConfigError, ValueError, RunError, AdbError, CameraError) as e:
+        say(f"error: {e}")
+        return 2
+
+
+def cmd_camera_selftest(args) -> int:
+    """Drive the Logcat window once on the running app and save one screenshot to look at."""
+    from metica_qa.adb import Adb
+    from metica_qa.logcat import parse_line
+    from metica_qa.runner import RunError, adb_path, pick_serial, start_camera
+    try:
+        cfg = _config(args)
+        cam = Camera(args.camera)
+        info = cam.probe()
+        say(f"Logcat Camera: Android Logcat {info.get('packageVersion')}, Unity {info.get('unityVersion')} "
+            f"({info.get('platform')}), pixelsPerPoint {info.get('pixelsPerPoint')}")
+        path = adb_path(cfg, info.get("adbPath", ""), say)
+        adb = Adb(path, pick_serial(path, args.device), cfg.package, cfg.data.get("validator_path"))
+        adb.ensure_connected()
+        start_camera(cam, adb, say)
+        pid = adb.main_pid()
+        if not pid:
+            raise RunError(f"{cfg.package} is not running on {adb.serial}. Start the game, then run this again.")
+        cam.select_process(cfg.package, int(pid))
+        say(f"Window: device {adb.serial}, process {cfg.package} ({pid}), search {args.search!r}")
+        cam.set_filter(args.search)
+        raw = adb.run("logcat", "-d", "-v", "threadtime", f"--pid={pid}", timeout=60).stdout or ""
+        lines = [ln for ln in (parse_line(x, i) for i, x in enumerate(raw.splitlines(), 1))
+                 if ln and args.search.lower() in ln.msg.lower()]
+        if lines:
+            cam.highlight([row_of(lines[-1])])
+            say(f"Selected: {lines[-1].raw.strip()}")
+        else:
+            say(f"No line of process {pid} contains {args.search!r}: nothing to select.")
+        out = Path(args.out).resolve() / f"camera-selftest-{datetime.now():%Y%m%d-%H%M%S}.png"
+        res = cam.capture(out)
+        say(f"Saved {out} ({res.get('width')}x{res.get('height')} px, scale {res.get('scale')}, "
+            f"window {'docked' if res.get('docked') else 'floating'})")
+        for box in res.get("rows") or []:
+            say(f"  selected row {box['index']}: y {box['y']:.0f}, height {box['height']:.0f} pt, "
+                f"{'visible' if box['visible'] else 'NOT visible'}")
+        say("Open the PNG: it must show the Logcat window with the device, the process, the search text "
+            "and the selected row, and nothing covering it.")
+        return 0
+    except (ConfigError, RunError, AdbError, CameraError) as e:
         say(f"error: {e}")
         return 2
 
@@ -116,7 +165,18 @@ def main(argv=None) -> int:
     r.add_argument("--driver", choices=DRIVERS, help="how ads are shown (overrides the config)")
     r.add_argument("--no-install", action="store_true", help="use the app already on the device")
     r.add_argument("--out", default="qa-runs", help="output root (default: ./qa-runs)")
+    r.add_argument("--camera", default=DEFAULT_URL, help=f"Logcat Camera URL (default {DEFAULT_URL})")
+    r.add_argument("--no-camera", action="store_true", help="log checks only, no Logcat window screenshots")
     r.set_defaults(fn=cmd_run)
+
+    cs = sub.add_parser("camera-selftest", help="one Logcat window screenshot of the running app, to check the camera")
+    cs.add_argument("--config", help="per-game YAML")
+    cs.add_argument("--package", help="package name (finds games/<package>.yaml)")
+    cs.add_argument("--device", help="adb serial (default: the only device attached)")
+    cs.add_argument("--search", default="as main", help="text typed into the window's search field")
+    cs.add_argument("--camera", default=DEFAULT_URL, help=f"Logcat Camera URL (default {DEFAULT_URL})")
+    cs.add_argument("--out", default=".", help="folder for the PNG (default: here)")
+    cs.set_defaults(fn=cmd_camera_selftest, apk=None, driver=None)
 
     c = sub.add_parser("check", help="run every log check on a saved raw logcat file")
     c.add_argument("logfile")

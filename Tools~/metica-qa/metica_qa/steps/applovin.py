@@ -1,4 +1,4 @@
-"""3. AppLovin ads, while AppLovin is main. Logcat filter: showing."""
+"""3. AppLovin ads, while AppLovin is main. Logcat search: showing."""
 
 from metica_qa import patterns as P
 from metica_qa.steps.base import Context, StepRun
@@ -26,10 +26,10 @@ def run(ctx: Context, r: StepRun) -> None:
             found = ctx.show_ad(r, "mrec", pat)
         if key in required:
             if ctx.record(r, pat, found, s, t, missing=ctx.ad_problem):
-                proof += ctx.refs(s, found[:1])
+                proof += ctx.lines(found[:1])
         elif found:
-            proof += ctx.refs(s, found[:1])
+            proof += ctx.lines(found[:1])
             r.note(f"Also seen: {pat.text} ({s.path.name}:{found[0][0].lineno}).")
         else:
             r.note(f"Optional, not seen: {pat.text}.")
-    ctx.state.shot(r.key, "applovin", session_file=s.path.name, filter=P.FILTERS["applovin"], proof=proof)
+    ctx.shoot(r, "applovin", P.FILTERS["applovin"], proof)

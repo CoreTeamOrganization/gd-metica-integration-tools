@@ -32,6 +32,12 @@ def _took(step: dict) -> str:
     return f"{secs // 60}m {secs % 60:02d}s" if secs >= 60 else f"{secs}s"
 
 
+def _camera(cam) -> str:
+    if not cam:
+        return "off (--no-camera): no screenshots"
+    return f"Android Logcat {cam.get('logcat_package')} in Unity {cam.get('unity')} ({cam.get('platform')})"
+
+
 def overall(data: dict) -> tuple[str, int, int, int]:
     steps = list(data.get("steps", {}).values())
     counted = [s for s in steps if s["status"] != "SKIP"]
@@ -78,6 +84,7 @@ def render(data: dict) -> str:
         ("Metica SDK", ver.get("metica") or "not in the log"),
         ("Device time zone", dev.get("tz_offset") or "?"),
         ("Ads shown by", how),
+        ("Logcat Camera", _camera(m.get("camera"))),
         ("Started", _time(m.get("started"))),
         ("Finished", _time(data.get("finished"))),
     ]

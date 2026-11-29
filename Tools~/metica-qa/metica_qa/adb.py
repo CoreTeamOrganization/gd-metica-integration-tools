@@ -169,6 +169,26 @@ class Adb:
     def app_pids(self) -> set:
         return self.dl.app_pids(self.path, self.serial, self.package)
 
+    def main_pid(self) -> str:
+        """The app's main process id ("" when not running); not its ":service" processes."""
+        out = self.shell("pidof", self.package, timeout=15).split()
+        if out and out[0].isdigit():
+            return out[0]
+        # devices without pidof
+        for line in self.shell("ps", "-A", "-o", "PID,NAME", timeout=15).splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1] == self.package:
+                return parts[0]
+        return ""
+
+    def logcat_buffer(self, size: str = "16M") -> bool:
+        """Grow the device log buffer, so a session's first lines are still there when the Logcat
+        window reads them. Lasts until the device reboots."""
+        try:
+            return self.run("logcat", "-G", size, timeout=20).returncode == 0
+        except AdbError:
+            return False
+
     def crashed(self) -> bool:
         return self.dl.crashed(self.path, self.serial, self.package)
 

@@ -3,6 +3,7 @@ prints scripted logcat lines the way a GD SDK game would."""
 
 from __future__ import annotations
 
+import pathlib
 import queue
 import threading
 from datetime import datetime
@@ -163,6 +164,13 @@ class FakeAdb:
     def app_pids(self):
         return {str(self.pid)} if self.pid else set()
 
+    def main_pid(self):
+        return str(self.pid) if self.pid else ""
+
+    def logcat_buffer(self, size="16M"):
+        self.calls.append(("logcat_buffer", size))
+        return True
+
     def crashed(self):
         return False
 
@@ -229,3 +237,70 @@ class FakeAdb:
                                "APPLOVIN_EXCHANGE")
         if fmt in ("interstitial", "rewarded"):
             self.ad_up = fmt
+
+
+class FakeCamera:
+    """Answers like the Logcat Camera, and enforces what the real window would: rows must be from the
+    selected process and contain the search text."""
+
+    url = "http://127.0.0.1:8686"
+
+    def __init__(self, adb=None, fail=None):
+        from metica_qa.camera_client import PNG_MAGIC
+        self.png = PNG_MAGIC + b"fake"
+        self.adb = adb
+        self.fail = dict(fail or {})       # command -> message, raised once
+        self.calls = []
+        self.search = ""
+        self.pid = 0
+        self.info = {"ok": True, "packageVersion": "1.4.7", "verifiedVersion": "1.4.7", "unityVersion": "2022.3.40f1",
+                     "platform": "WindowsEditor", "editorPid": 4242, "adbPath": "", "pixelsPerPoint": 1.25,
+                     "missing": []}
+
+    def _maybe_fail(self, cmd):
+        from metica_qa.camera_client import CameraError
+        if cmd in self.fail:
+            raise CameraError(f"Logcat Camera {cmd}: {self.fail.pop(cmd)}")
+
+    def probe(self):
+        self.calls.append(("probe",))
+        self._maybe_fail("probe")
+        return self.info
+
+    def show(self):
+        self.calls.append(("show",))
+        return {"docked": False}
+
+    def set_device(self, serial):
+        self.calls.append(("setDevice", serial))
+        return {"device": f"Samsung SM-A515F (id: {serial})", "changed": ["priority Info -> Verbose"]}
+
+    def select_process(self, package, pid, timeout=10):
+        self.calls.append(("selectProcess", package, int(pid)))
+        self._maybe_fail("selectProcess")
+        assert self.adb is None or str(pid) == self.adb.main_pid(), "selected a stale pid"
+        self.pid = int(pid)
+        return {"processId": int(pid), "process": package}
+
+    def set_filter(self, text):
+        self.calls.append(("setFilter", text))
+        self.search = text
+        return {"filter": text}
+
+    def highlight(self, rows, timeout=20):
+        from metica_qa.camera_client import CameraError
+        self.calls.append(("highlight", [r["message"] for r in rows]))
+        self._maybe_fail("highlight")
+        for r in rows:
+            if r["pid"] != self.pid:
+                raise CameraError(f"row from pid {r['pid']}, window shows {self.pid}")
+            if self.search.lower() not in r["message"].lower():
+                raise CameraError(f"row hidden by search {self.search!r}")
+        return {"indices": list(range(len(rows)))}
+
+    def capture(self, path):
+        self.calls.append(("capture", pathlib.Path(path).name))
+        self._maybe_fail("capture")
+        pathlib.Path(path).write_bytes(self.png)
+        return {"width": 1000, "height": 600, "scale": 1.25, "window": {"x": 0, "y": 0, "width": 800, "height": 480},
+                "rows": [{"index": 0, "y": 40, "height": 16, "visible": True}], "indices": [0]}

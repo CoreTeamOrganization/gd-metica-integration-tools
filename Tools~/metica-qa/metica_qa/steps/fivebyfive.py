@@ -58,8 +58,7 @@ def _one_group(ctx: Context, r: StepRun, prop: str, group: str) -> None:
         found = s.find(P.METICA_REVENUE, where=where)
         ctx.record(r, P.METICA_REVENUE, found, s, ctx.cfg.timeout("ad"), count=COUNT,
                    label=f"{G}: {COUNT} × [Metica] {name} revenue paid", missing=ctx.ad_problem)
-        proof += ctx.refs(s, found)
-    ctx.state.shot(r.key, f"5x5_{group}_revenue", session_file=s.path.name, filter=P.FILTERS["revenue"],
-                   proof=proof)
+        proof += ctx.lines(found)
+    ctx.shoot(r, f"5x5_{group}_revenue", P.FILTERS["revenue"], proof)
     ctx.state.shot(r.key, f"5x5_{group}_dashboard", session_file=None, filter=None, proof=[], kind="dashboard",
                    status=PENDING_DASHBOARD)
