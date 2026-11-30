@@ -231,3 +231,13 @@ def test_switch_adapts_to_build_without_saved_line(make_cfg, tmp_path, monkeypat
     assert sw["status"] == "PASS", _dump(state)
     assert any("never logs 'Remote Switch saved'" in n for n in sw["notes"])
     assert ("install", str(apk)) in adb.calls
+
+
+def test_ad_map_from_metica_when_build_has_no_max_revenue_lines(make_cfg, tmp_path):
+    adb = FakeAdb(max_revenue_logs=False)
+    player = FakePlayer(adb)
+    code, state, _ = _run(make_cfg(), adb, tmp_path, player=player, steps=["applovin", "admob", "switch", "metica", "trial"])
+    assert any("Ad map: no AppLovin revenue line" in n for n in state.data["steps"]["applovin"]["notes"])
+    assert any("from Metica's revenue lines" in n for n in state.data["steps"]["metica"]["notes"])
+    trial = [r for r in player.runs if r[0] == "trial"][0]
+    assert "placement booster_no_coin" in trial[2]

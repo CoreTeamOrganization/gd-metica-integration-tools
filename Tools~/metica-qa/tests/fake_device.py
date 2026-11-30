@@ -57,7 +57,7 @@ class FakeStream:
 
 class FakeAdb:
     def __init__(self, *, remote_config_metica=True, hook=False, no_fill=None, user_id_in_log=True,
-                 applovin_main_first=1, bracket_pref=True):
+                 applovin_main_first=1, bracket_pref=True, max_revenue_logs=True):
         self.package = PKG
         self.serial = "FAKE01"
         self.path = "adb"
@@ -71,6 +71,7 @@ class FakeAdb:
         self.no_fill = dict(no_fill or {})
         self.user_id_in_log = user_id_in_log
         self.bracket_pref = bracket_pref
+        self.max_revenue_logs = max_revenue_logs
         self.remote_saved = False
         self.remote_blocked = False
         self.applovin_blocked = False
@@ -267,10 +268,12 @@ class FakeAdb:
                 return
             elif fmt == "mrec":
                 self.line("AppLovinSdk", '[MaxUnityAdManager] Showing MREC with ad unit id "mrec01"')
-                self.line("Unity", f"[AppLovin MAX] Invoking event: OnMRecAdRevenuePaidEvent. Params: {{placement: {PLACEMENT[fmt]}}}")
+                if self.max_revenue_logs:
+                    self.line("Unity", f"[AppLovin MAX] Invoking event: OnMRecAdRevenuePaidEvent. Params: {{placement: {PLACEMENT[fmt]}}}")
             elif fmt in ("interstitial", "rewarded"):
-                self.line("Unity", f"[AppLovin MAX] Invoking event: On{APPLOVIN_NAME[fmt]}AdRevenuePaidEvent. "
-                                   f"Params: {{adUnitId: u1, placement: {PLACEMENT[fmt]}, revenue: 0.001}}")
+                if self.max_revenue_logs:
+                    self.line("Unity", f"[AppLovin MAX] Invoking event: On{APPLOVIN_NAME[fmt]}AdRevenuePaidEvent. "
+                                       f"Params: {{adUnitId: u1, placement: {PLACEMENT[fmt]}, revenue: 0.001}}")
                 self.ad_up = fmt
             return
         if fmt not in REVENUE_NAME:
@@ -279,7 +282,7 @@ class FakeAdb:
         amount = f"0.00{self.revenue_n:02d}55222"
         now = datetime.now()
         self.line("Monetization", f"[Metica] {REVENUE_NAME[fmt]} revenue paid - AdUnit: unit_{fmt}, "
-                                  f"Revenue: {amount}, Network: APPLOVIN_EXCHANGE", now=now)
+                                  f"Revenue: {amount}, Network: APPLOVIN_EXCHANGE, Placement: {PLACEMENT[fmt]}", now=now)
         self.revenue_log.append({"fmt": fmt, "amount": amount, "at": now})
         if fmt == "interstitial":
             self.line("Unity", f"[MeticaAnalytics] LogImpressionEvent: {amount}, Interstitial, unit_interstitial, "

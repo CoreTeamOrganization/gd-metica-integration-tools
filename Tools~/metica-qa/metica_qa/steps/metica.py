@@ -1,5 +1,6 @@
 """Metica ads, in the launch where Metica is main. Searches: revenue (every format), interstitial (LogImpressionEvent)."""
 
+from metica_qa import admap
 from metica_qa import patterns as P
 from metica_qa.player import Goal
 from metica_qa.steps.base import Context, StepRun
@@ -23,6 +24,13 @@ def run(ctx: Context, r: StepRun) -> None:
     if "interstitial" in fmts:
         goals.append(Goal("interstitial", P.METICA_IMPRESSION_INTERSTITIAL, label="impression"))
     ctx.play_until(r, "metica", goals)
+    # Builds without AppLovin MAX's own revenue lines leave the ad map empty after AppLovin ads; Metica's revenue
+    # lines name the placement too, so the map is filled (or added to) from them for the later checks.
+    ads = admap.build(s.app_lines(), ctx.notes, ctx.epoch)
+    if ads and not ctx.state.data.get("admap"):
+        admap.remember(ctx.cfg.package, ads, ctx.state.data["meta"].get("app_version"))
+        ctx.state.data["admap"] = ads
+        r.note(f"Ad map: {len(ads)} placement(s) from Metica's revenue lines, for the next checks.")
     proof = []
     for g in goals:
         if g.label == "impression":
