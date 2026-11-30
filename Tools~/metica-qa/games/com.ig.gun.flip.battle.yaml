@@ -16,6 +16,12 @@ networks:
   metica: [interstitial, banner, mrec]
 metica_follows_applovin: true
 
+# Told to Game Probe with its goals (seen on the first real run, 2026-11-30)
+play_hints:
+  - "Interstitials start only after level 10 (Remote Config FirstAdAfterLevel 10), then come between levels at most every 30 s. Get past level 10 first, as fast as you can."
+  - "If a level fight is too hard, losing and retrying is fine; do not spend minutes on one level."
+  - "Banners and MRECs show on their own during levels and on the level end screen; the ad on app start or coming back from the background is an app open ad, not an interstitial."
+
 # This GD SDK never logs "Remote Switch saved". The game's own line shows the Remote Config fetch arrived
 # (the Metica switch check screenshots it, next to the SDK's UseMetica value).
 remote_fetch_line:

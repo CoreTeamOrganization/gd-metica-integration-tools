@@ -419,7 +419,8 @@ class Context:
         if self.player is not None:
             from metica_qa import admap
             todo = self.missing(goals)
-            self.player.start(key, todo, admap.prompt_block(admap.recall(self.cfg.package)), minutes)
+            extra = admap.prompt_block(admap.recall(self.cfg.package)) + self.play_hints()
+            self.player.start(key, todo, extra, minutes)
             deadline = Deadline(minutes * 60)
             restarted = False
             try:
@@ -433,7 +434,7 @@ class Context:
                         # Claude ended its run with time left: carry on once, like Game Probe does
                         restarted = True
                         r.note("Game Probe ended early; it carried on once.")
-                        self.player.start(key, self.missing(goals), "", deadline.left() / 60)
+                        self.player.start(key, self.missing(goals), self.play_hints(), deadline.left() / 60)
                     time.sleep(1.0)
             finally:
                 self.player.stop()
@@ -451,6 +452,11 @@ class Context:
                     g.problem = self.ad_problem
                     break
                 g.found = self.session.find(g.pattern, where=g.where)
+
+    def play_hints(self) -> str:
+        """The game's own play hints from its YAML (play_hints: [...]), for Game Probe's goal."""
+        hints = [str(h).strip() for h in (self.cfg.data.get("play_hints") or []) if str(h).strip()]
+        return ("What is known about this game's ads:\n" + "\n".join(f"- {h}" for h in hints) + "\n") if hints else ""
 
     def collect_notes(self) -> None:
         if self.player is None:

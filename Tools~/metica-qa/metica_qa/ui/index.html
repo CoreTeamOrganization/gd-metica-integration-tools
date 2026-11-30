@@ -54,7 +54,9 @@ button:disabled{opacity:.5;cursor:default}
 .net{border:1px solid var(--rule);border-radius:8px;padding:10px;background:var(--app)}
 .net h4{margin:0 0 8px;font-size:15px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .net h4 span{font-weight:400;color:var(--mute);font-size:13px}
-.net.locked .fmts{opacity:.75}
+.net.locked{border-style:dashed}
+.net.locked .fmt{padding-right:10px}
+.lockednote{margin:0;font-size:13px;color:var(--mute)}
 .fmts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;min-height:32px}
 .fmt{display:inline-flex;align-items:center;gap:2px;font-size:14px;border:1px solid var(--rule);border-radius:999px;padding:2px 4px 2px 10px;background:var(--bg)}
 .fmt button{font:600 15px system-ui,sans-serif;line-height:1;background:none;color:var(--mute);border:0;border-radius:50%;padding:0;min-height:28px;min-width:28px}
@@ -110,9 +112,10 @@ function netsPanel() {
     const has = ORDER.filter(f => NET.networks[net].includes(f));
     const locked = net === 'metica' && follow;
     const can = ORDER.filter(f => !has.includes(f) && (net !== 'metica' || METICA_OK(f)));
-    return `<div class="net${locked ? ' locked' : ''}"><h4>${NAMES[net]} <span>${locked ? 'same as AppLovin' : has.length + ' of ' + (net === 'metica' ? 4 : 5)}</span></h4>
-      <div class="fmts">${has.map(f => `<span class="fmt">${LABEL[f]}<button type="button" data-net="${net}" data-rm="${f}" ${locked ? 'disabled' : ''} aria-label="Remove ${LABEL[f]} from ${NAMES[net]}" title="${locked ? 'Metica follows AppLovin: edit AppLovin, or switch that off' : 'Remove'}">×</button></span>`).join('') || '<span class="none">None: not tested</span>'}</div>
-      <select data-add="${net}" aria-label="Add a format to ${NAMES[net]}" ${locked || !can.length ? 'disabled' : ''}><option value="">+ Add format</option>${can.map(f => `<option value="${f}">${LABEL[f]}</option>`).join('')}</select></div>`;
+    return `<div class="net${locked ? ' locked' : ''}"><h4>${NAMES[net]} <span>${locked ? 'follows AppLovin' : has.length + ' of ' + (net === 'metica' ? 4 : 5)}</span></h4>
+      <div class="fmts">${has.map(f => `<span class="fmt">${LABEL[f]}${locked ? '' : `<button type="button" data-net="${net}" data-rm="${f}" aria-label="Remove ${LABEL[f]} from ${NAMES[net]}" title="Remove">×</button>`}</span>`).join('') || '<span class="none">None: not tested</span>'}</div>
+      ${locked ? '<p class="lockednote">AppLovin\'s formats, without app open. To change them, edit AppLovin, or switch "Metica follows AppLovin" off.</p>'
+        : `<select data-add="${net}" aria-label="Add a format to ${NAMES[net]}" ${!can.length ? 'disabled' : ''}><option value="">+ Add format</option>${can.map(f => `<option value="${f}">${LABEL[f]}</option>`).join('')}</select>`}</div>`;
   };
   return `<div class="pn nets"><h3>Which ads each network shows <span>only these formats are tested for that network · saved for this game when you press Continue</span></h3>
     <div class="netgrid">${['admob', 'applovin', 'metica'].map(col).join('')}</div>
