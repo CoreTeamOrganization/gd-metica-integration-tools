@@ -169,6 +169,47 @@ def test_metica_on_question(make_cfg, tmp_path):
     assert asked and "Turn Metica on in Firebase Remote Config" in asked[0]
 
 
+def test_game_probe_accepts_privacy_after_pm_clear(make_cfg, tmp_path):
+    # the GD SDK (and its Remote Config fetch) waits for the privacy panel; Remote Config stays blocked until the
+    # main network is chosen, however long that takes
+    adb = FakeAdb(privacy=True)
+    player = FakePlayer(adb)
+    code, state, out = _run(make_cfg(), adb, tmp_path, player=player, steps=["applovin", "admob", "switch"])
+    assert _statuses(state) == {"applovin": "PASS", "admob": "PASS", "switch": "PASS"}, _dump(state)
+    assert adb.privacy_accepts == 2          # applovin + admob both clear data
+    assert [k for k, *_ in player.runs if k.startswith("privacy_")] == ["privacy_applovin", "privacy_admob"]
+    assert any("privacy policy accepted (Game Probe)" in line for line in out)
+
+
+def test_switch_uses_the_games_fetch_line_when_the_sdk_has_no_saved_line(make_cfg, tmp_path, monkeypatch):
+    from metica_qa.steps.base import Context
+    monkeypatch.setattr(Context, "build_logs", lambda self, key: False if key == "remote_saved" else None)
+    adb = FakeAdb()
+    adb.remote_saved = True
+
+    def fetch():
+        if adb.pid:
+            adb.line("Unity", "[GARemoteConfigBridge] Raw JSON from Firebase: '{\"ShowAds\":true}'")
+            adb.line("Monetization", "[Firebase] 1st RemoteValue of key 'UseMetica' is 'True' with source 'RemoteValue'")
+            adb.remote_saved = True
+    adb.fetch_remote = fetch
+    cfg = make_cfg(remote_fetch_line={"text": "Raw JSON", "regex": r"\[GARemoteConfigBridge\] Raw JSON from Firebase:",
+                                      "tag": "Unity", "search": "Raw JSON from Firebase"})
+    code, state, _ = _run(cfg, adb, tmp_path, steps=["switch"])
+    step = state.data["steps"]["switch"]
+    assert step["status"] == "PASS", _dump(state)
+    labels = [c["label"] for c in step["checks"]]
+    assert "Raw JSON" in labels and any("UseMetica" in lb for lb in labels)
+
+
+def test_ctrl_c_at_metica_on_question_stops_cleanly(make_cfg, tmp_path):
+    def stop(_text):
+        raise KeyboardInterrupt
+    code, _, out = _run(make_cfg(), FakeAdb(), tmp_path, steps=["admob"], confirm=stop)
+    assert code == 130
+    assert any("Stopped before any check ran" in line for line in out)
+
+
 def test_qa_hook_driver(make_cfg, tmp_path):
     adb = FakeAdb(hook=True)
     adb.remote_saved = True

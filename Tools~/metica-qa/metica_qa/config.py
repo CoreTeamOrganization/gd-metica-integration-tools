@@ -64,6 +64,8 @@ DEFAULTS: dict[str, Any] = {
     "applovin": {"required": ["banner_showing", "max_banner"], "optional": ["max_mrec"]},
     "retries": {"no_fill": 3},      # extra attempts when an ad does not show
     "timeouts": {                   # seconds
+        "privacy": 180,             # first launch after pm clear: Game Probe accepts the privacy policy
+        "no_privacy": 5,            # ...unless the main network line comes this soon (no privacy panel)
         "fresh": 90,                # first launch: session count + main network lines
         "remote": 120,              # "Remote Switch saved: Metica as pref"
         "relaunch": 60,             # a relaunch until "Using … as main AdNetwork"

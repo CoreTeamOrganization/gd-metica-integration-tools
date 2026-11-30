@@ -9,8 +9,18 @@ def run(ctx: Context, r: StepRun) -> None:
     s1 = ctx.new_session("switch")
     if ctx.build_logs("remote_saved") is False:
         gd = ((ctx.state.data["meta"].get("build") or {}).get("gdsdk")) or "this GD SDK"
-        r.note(f"This build ({gd}) never logs 'Remote Switch saved', so only the relaunch on Metica is checked.")
         saved = []
+        spec = ctx.cfg.data.get("remote_fetch_line")
+        if spec:
+            # the Remote Config fetch as this game logs it, and the UseMetica value the SDK read from it
+            r.note(f"This build ({gd}) never logs 'Remote Switch saved': the fetch is shown by the game's own line.")
+            fetched = ctx.expect(r, P.custom("remote_fetch_line", spec), ctx.cfg.timeout("remote"))
+            ctx.shoot(r, "metica_remote_fetch", spec.get("search") or spec["regex"], ctx.lines(fetched[:1]))
+            use = ctx.expect(r, P.REMOTE_USE_METICA, ctx.cfg.timeout("relaunch"))
+            ctx.shoot(r, "metica_remote_use_metica", P.FILTERS["use_metica"], ctx.lines(use[:1]))
+            saved = use
+        else:
+            r.note(f"This build ({gd}) never logs 'Remote Switch saved', so only the relaunch on Metica is checked.")
     else:
         saved = ctx.expect(r, P.REMOTE_SAVED_METICA, ctx.cfg.timeout("remote"))
         ctx.shoot(r, "metica_remote_switch", P.FILTERS["switch"], ctx.lines(saved[:1]))

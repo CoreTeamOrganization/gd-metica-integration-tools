@@ -16,7 +16,7 @@ _real_sleep = time.sleep
 FAST = {
     "pid_poll": 0.02,
     "timeouts": {"fresh": 3, "relaunch": 3, "admob": 1, "applovin": 1, "remote": 2, "ad": 1, "ad_manual": 3,
-                 "ad_close": 3, "impression": 1},
+                 "ad_close": 3, "impression": 1, "privacy": 3, "no_privacy": 0.3},
     "minutes": {"applovin": 0.1, "admob": 0.1, "metica": 0.1, "trial": 0.1, "holdout": 0.1, "adjust": 0.1},
     "remote_block_seconds": 0.2,
     "watch": {"interstitial": 0, "rewarded": 0, "app_open": 0},

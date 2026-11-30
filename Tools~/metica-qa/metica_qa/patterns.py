@@ -48,6 +48,10 @@ MAIN_APPLOVIN_UNASSIGNED = _p("main_applovin_unassigned", "[SDK] Using AppLovin 
 MAIN_METICA = _p("main_metica", "[SDK] Using Metica as main AdNetwork[ (Metica)]",
                  r"\[SDK\] Using Metica as main AdNetwork(?: \(Metica\))?\s*$")
 
+# First launch after pm clear: the GD SDK starts only after its privacy policy panel is accepted
+PRIVACY_ACCEPTED = _p("privacy_accepted", "[SDK] On Privacy Policy panel accepted.",
+                      r"\[SDK\] On Privacy Policy panel accepted")
+
 # 2. AdMob
 ADMOB = {
     "init": _p("admob_init", "[Admob] Successfully initialized", r"\[Admob\] Successfully initialized", flags=re.I),
@@ -74,6 +78,14 @@ APPLOVIN_REVENUE = _p("applovin_revenue", "[AppLovin MAX] Invoking event: On<For
 # 4. Remote switch
 REMOTE_SAVED_METICA = _p("remote_saved_metica", "[SDK] Remote Switch saved: Metica as pref",
                          r"\[SDK\] Remote Switch saved: Metica as pref")
+# GD SDKs without that line (5.4.0) log the fetched value instead
+REMOTE_USE_METICA = _p("remote_use_metica", "[Firebase] 1st RemoteValue of key 'UseMetica' is 'True' with source 'RemoteValue'",
+                       r"\[Firebase\] 1st RemoteValue of key 'UseMetica' is 'True' with source 'RemoteValue'")
+
+
+def custom(key: str, spec: dict) -> Pattern:
+    """A game's own log line from its YAML: {text, regex, tag}."""
+    return _p(key, spec.get("text") or spec["regex"], spec["regex"], spec.get("tag"))
 
 # 5. Metica ads
 # groups: 1 format, 2 ad unit, 3 revenue, 4 network, 5 placement (optional)
@@ -101,6 +113,7 @@ QA_HOOK_READY = _p("qa_hook_ready", "[QA] Hook ready", r"\[QA\] Hook ready", tag
 FILTERS = {
     "sdk": "[SDK]",
     "switch": "Remote Switch",
+    "use_metica": "UseMetica",
     "admob": "[admob]",
     "applovin": "showing",
     "remote": "as main",

@@ -216,7 +216,12 @@ def run(cfg: Config, *, serial: Optional[str] = None, steps: Optional[list[str]]
         say(f"Run folder: {state.folder}")
         say = _logging(say, state.folder / "progress.log")
         if confirm is not None:
-            confirm(f"Turn Metica on in Firebase Remote Config for {cfg.package}, then press Enter to start.")
+            try:
+                confirm(f"Turn Metica on in Firebase Remote Config for {cfg.package}, then press Enter to start.")
+            except (KeyboardInterrupt, EOFError):
+                say("\nStopped before any check ran. Nothing on the phone was changed. "
+                    "When Metica is on, run again with --metica-on.")
+                return 130, state
             state.data["meta"]["metica_on_confirmed"] = time.time()
 
     state.data["meta"]["camera"] = camera_meta

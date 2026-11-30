@@ -11,15 +11,20 @@ Lives in `Tools~/` so Unity ignores it. Workflow page: https://claude.ai/artifac
 
 | Check | Setup on the phone | Searches | Pass when |
 |---|---|---|---|
-| AppLovin ads | `pm clear`; Firebase Remote Config refused for the first 10 s (Wi-Fi stays on) | `[SDK]`, `showing` | Session Count 1, Using AppLovin as main AdNetwork, BANNER IS SHOWING, MaxUnityAdManager Showing BANNER (MREC optional) |
+| AppLovin ads | `pm clear`; Firebase Remote Config failed until the main network is chosen (at least 10 s; Wi-Fi stays on) | `[SDK]`, `showing` | Session Count 1, Using AppLovin as main AdNetwork, BANNER IS SHOWING, MaxUnityAdManager Showing BANNER (MREC optional) |
 | AdMob ads | `pm clear`; `applovin.com`, `applvn.com` refused all session | `[admob]` | Successfully initialized, Banner ad loaded, Appopen Showed |
-| Metica remote switch | launch, then relaunch | `Remote Switch`, `as main` | Remote Switch saved: Metica as pref; Using Metica as main AdNetwork |
+| Metica remote switch | launch, then relaunch | `Remote Switch`, `as main` | Remote Switch saved: Metica as pref; Using Metica as main AdNetwork. GD SDK 5.4.0 has no saved line: the game's `remote_fetch_line` (YAML) and `UseMetica` is 'True' with source 'RemoteValue' instead |
 | Metica ads | same launch | `revenue`, `interstitial` | a `[Metica] <Format> revenue paid` line per format; LogImpressionEvent Interstitial |
 | Trial test ID | `setprop debug.metica.test_user_id metica-force-test`, relaunch | `revenue` | 5 interstitial + 5 rewarded revenue lines; dashboard "Trial passed", "5 / 5 impressions" |
 | Holdout test ID | same with `metica-force-holdout`, reset to "" after | `revenue` | same; "Holdout passed" |
 | Adjust revenue callbacks | test copy (capture certificate built in, data cleared), traffic over USB | `revenue` | each Metica revenue line has an Adjust `POST /ad_revenue` with the same amount at 6 decimals, within 3 s, answered 200/202 |
 
 - **Who plays:** Game Probe (Claude), told which ads to show; the tool ends its run once the log has every line.
+- **Privacy policy:** after every `pm clear` the GD SDK waits for its privacy panel. Game Probe accepts it first
+  (done at `[SDK] On Privacy Policy panel accepted`); without Game Probe the tester taps it.
+- **Blocking a host:** the proxy answers its TLS with its own certificate, which a release build refuses. A refused
+  CONNECT is not enough: Android's HttpURLConnection then retries the request direct, past the proxy.
+- **Screenshots:** the tool raises Unity's window itself; the PC must stay unlocked for the whole run.
 - **Ad map:** the AppLovin ads check saves each ad's type, placement and trigger to the shared GD game memory
   (`~/.gd-tools/game-memory/<package>.json`); later checks give it to Game Probe.
 - **Retry rule:** a launch that is not on Metica when it should be is killed and launched again (3 tries).

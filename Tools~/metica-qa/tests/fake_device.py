@@ -57,7 +57,7 @@ class FakeStream:
 
 class FakeAdb:
     def __init__(self, *, remote_config_metica=True, hook=False, no_fill=None, user_id_in_log=True,
-                 applovin_main_first=1, bracket_pref=True, max_revenue_logs=True):
+                 applovin_main_first=1, bracket_pref=True, max_revenue_logs=True, privacy=False):
         self.package = PKG
         self.serial = "FAKE01"
         self.path = "adb"
@@ -86,6 +86,9 @@ class FakeAdb:
         self.revenue_log: list[dict] = []
         self.on_tap = None
         self.tz = time.strftime("%z")
+        self.privacy = privacy           # the game shows a privacy panel after pm clear; the SDK waits for it
+        self.privacy_open = False
+        self.privacy_accepts = 0
 
     # -- log output --
     def line(self, tag, msg, level="I", pid=None, now=None):
@@ -158,6 +161,15 @@ class FakeAdb:
     def clear_data(self):
         self.remote_saved = False
         self.sessions = 0
+        self.privacy_open = self.privacy
+
+    def accept_privacy(self):
+        """Game Probe tapped Accept on the privacy panel: the GD SDK starts."""
+        if self.privacy_open and self.pid:
+            self.privacy_open = False
+            self.privacy_accepts += 1
+            self.line("Monetization", "[SDK] On Privacy Policy panel accepted.")
+            self._start_sdk()
 
     def launch_clean(self):
         self.force_stop()
@@ -236,6 +248,11 @@ class FakeAdb:
         if self.hook:
             self.line("Monetization", "[QA] Hook ready v1")
         self.line("Monetization", f"[SDK] Session Count : {self.sessions}", "W")
+        if self.privacy_open:
+            return
+        self._start_sdk()
+
+    def _start_sdk(self):
         if self.metica_main:
             self.line("Monetization", self.main_line("Metica", "Metica"), "W")
             uid = self.props.get("debug.metica.test_user_id")
@@ -336,11 +353,15 @@ class FakePlayer:
         self.t0 = time.time()
         self.stopped = 0
 
-    def start(self, key, goals, admap_text, minutes):
+    def start(self, key, goals, admap_text, minutes, template=None):
         self.runs.append((key, [(g.fmt, g.count) for g in goals], admap_text))
         self.t0 = time.time()
 
         def play():
+            if key.startswith("privacy_"):
+                time.sleep(0.05)
+                self.adb.accept_privacy()
+                return
             for g in goals:
                 for _ in range(g.count):
                     time.sleep(0.03)

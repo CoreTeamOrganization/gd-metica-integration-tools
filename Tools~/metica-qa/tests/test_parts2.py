@@ -115,17 +115,46 @@ def test_real_proxy_refuses_only_blocked_hosts():
     except ProxyError as e:
         pytest.skip(f"proxycatcher not available: {e}")
     try:
+        # blocked: the tunnel opens, but the TLS is the proxy's own certificate, which the app refuses. A refused
+        # CONNECT (502) would make Android's HttpURLConnection retry the request DIRECT, past the proxy.
         proxy.block(["firebaseremoteconfig.googleapis.com"])
-        blocked = _connect(proxy.port, "firebaseremoteconfig.googleapis.com")
-        assert blocked.startswith("HTTP/1.1 502") and "blocked by validator" in blocked
+        assert _tls(proxy.port, "firebaseremoteconfig.googleapis.com") == "untrusted certificate"
+        end = time.time() + 5
+        while proxy.refused_count("firebaseremoteconfig") < 1 and time.time() < end:
+            time.sleep(0.05)
         assert proxy.refused_count("firebaseremoteconfig") == 1
-        other = _connect(proxy.port, "app.adjust.com")
-        assert "blocked by validator" not in other
+        # other hosts, and the same host once unblocked, are a blind tunnel to the real server
+        assert _tls(proxy.port, "app.adjust.com") != "untrusted certificate"
         proxy.block([])
-        again = _connect(proxy.port, "firebaseremoteconfig.googleapis.com")
-        assert "blocked by validator" not in again
+        assert _tls(proxy.port, "firebaseremoteconfig.googleapis.com") != "untrusted certificate"
+        assert proxy.refused_count("firebaseremoteconfig") == 1
     finally:
         proxy.stop()
+
+
+def _tls(port, host):
+    """CONNECT through the proxy, then a TLS handshake that checks the certificate, like a release build."""
+    import ssl
+    s = socket.create_connection(("127.0.0.1", port), timeout=15)
+    try:
+        s.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = s.recv(1)
+            if not chunk:
+                return "closed"
+            head += chunk
+        if not head.startswith(b"HTTP/1.1 200") and not head.startswith(b"HTTP/1.0 200"):
+            return head.decode("latin-1").split("\r\n")[0]
+        try:
+            ssl.create_default_context().wrap_socket(s, server_hostname=host).close()
+            return "ok"
+        except ssl.SSLCertVerificationError:
+            return "untrusted certificate"
+        except (OSError, ssl.SSLError) as e:   # no internet here: not the proxy's certificate
+            return f"other: {e}"
+    finally:
+        s.close()
 
 
 # -- Adjust matching --
@@ -212,7 +241,7 @@ def test_probe_launcher_end_to_end(tmp_path, monkeypatch):
     for rel, text in STANDIN.items():
         f = probe / rel
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text)
+        f.write_text(text, encoding="utf-8")
     (probe / "node_modules").mkdir()
     out = tmp_path / "agent.json"
     monkeypatch.setenv("TEST_OUT", str(out))
@@ -226,7 +255,7 @@ def test_probe_launcher_end_to_end(tmp_path, monkeypatch):
     while not out.exists() and time.time() < end:
         time.sleep(0.05)
     assert out.exists(), (d / "player.log").read_text() if (d / "player.log").exists() else "no log"
-    got = json.loads(out.read_text())
+    got = json.loads(out.read_text(encoding="utf-8"))
     prompt = got["prompt"]
     assert "- 5 × interstitial" in prompt and "- 5 × rewarded ad" in prompt
     assert "placement booster_no_coin" in prompt and "RULES-probe" in prompt

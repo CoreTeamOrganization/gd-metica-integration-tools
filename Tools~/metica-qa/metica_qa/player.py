@@ -20,6 +20,7 @@ from metica_qa.patterns import Pattern
 HERE = Path(__file__).resolve().parent
 LAUNCHER = HERE / "probe" / "run_probe.mjs"
 GOAL = HERE / "probe" / "goal.md"
+PRIVACY = HERE / "probe" / "privacy.md"   # first launch after pm clear: accept the privacy policy
 NAMES = {"banner": "banner", "interstitial": "interstitial", "rewarded": "rewarded ad", "mrec": "MREC",
          "app_open": "app open ad"}
 
@@ -66,14 +67,14 @@ class ProbePlayer:
         p = siblings.find("gd-game-probe", cfg.opt("probe_path"))
         return bool(p and shutil.which("node") and (p / "node_modules").is_dir())
 
-    def start(self, key: str, goals: list[Goal], admap_text: str, minutes: float) -> Path:
+    def start(self, key: str, goals: list[Goal], admap_text: str, minutes: float, template: Path = GOAL) -> Path:
         n = 1
         d = self.folder / "play" / key
         while d.exists():
             n += 1
             d = self.folder / "play" / f"{key}_{n}"
         d.mkdir(parents=True)
-        goal = (GOAL.read_text(encoding="utf-8")
+        goal = (Path(template).read_text(encoding="utf-8")
                 .replace("{{TITLE}}", self.cfg.name).replace("{{PKG}}", self.cfg.package)
                 .replace("{{GOALS}}", "\n".join(g.text() for g in goals))
                 .replace("{{ADMAP}}", admap_text + "\n" if admap_text else ""))

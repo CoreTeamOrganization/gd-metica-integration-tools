@@ -30,6 +30,84 @@ class CameraError(RuntimeError):
     pass
 
 
+def _foreground_exe() -> str:
+    """File name of the process that owns the foreground window, on Windows ('' when unknown)."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32  # type: ignore[attr-defined]
+    k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    u.GetForegroundWindow.restype = wintypes.HWND
+    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    k.OpenProcess.restype = wintypes.HANDLE
+    p = wintypes.DWORD(0)
+    u.GetWindowThreadProcessId(u.GetForegroundWindow(), ctypes.byref(p))
+    h = k.OpenProcess(0x1000, False, p.value)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(len(buf))
+        if not k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return ""
+        return buf.value.rsplit("\\", 1)[-1]
+    finally:
+        k.CloseHandle(h)
+
+
+def _raise_windows(pid: int) -> bool:
+    """Put the main window of process `pid` in front, on Windows. True when it is in front.
+
+    SetForegroundWindow alone is refused for a background process (the window only flashes in the task bar).
+    Attaching to the input of the thread that owns the foreground lifts that; a tap of Alt is the fallback.
+    """
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32  # type: ignore[attr-defined]
+    k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    u.GetForegroundWindow.restype = wintypes.HWND
+    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    u.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+    def owner(hwnd) -> int:
+        p = wintypes.DWORD(0)
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+        return p.value
+
+    found: list = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        # the editor's main window: visible, top level, no owner, with a title
+        if (owner(hwnd) == pid and u.IsWindowVisible(hwnd) and not u.GetWindow(hwnd, 4)
+                and u.GetWindowTextLengthW(hwnd) > 0):
+            found.append(hwnd)
+            return False
+        return True
+
+    u.EnumWindows(each, 0)
+    if not found:
+        return False
+    hwnd = found[0]
+    if owner(u.GetForegroundWindow()) == pid:
+        return True
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    fg_thread = u.GetWindowThreadProcessId(u.GetForegroundWindow(), None)
+    me = k.GetCurrentThreadId()
+    attached = bool(fg_thread and fg_thread != me and u.AttachThreadInput(me, fg_thread, True))
+    try:
+        u.BringWindowToTop(hwnd)
+        u.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            u.AttachThreadInput(me, fg_thread, False)
+    if owner(u.GetForegroundWindow()) != pid:
+        u.keybd_event(0x12, 0, 0, 0)       # Alt down: Windows then allows a foreground change
+        u.SetForegroundWindow(hwnd)
+        u.keybd_event(0x12, 0, 2, 0)       # Alt up
+    return owner(u.GetForegroundWindow()) == pid
+
+
 def row_of(line) -> dict:
     """A logcat.LogLine as the camera matches it against the window's rows."""
     return {"time": f"{line.date} {line.time}", "pid": int(line.pid), "tid": int(line.tid), "tag": line.tag,
@@ -113,13 +191,16 @@ class Camera:
             return
         system = platform.system()
         if system == "Windows":
-            # Windows only lets the foreground process hand the foreground over; the camera
-            # then calls SetForegroundWindow and checks it worked
+            # The tool usually runs in a terminal that is not in front, and Windows only lets the foreground
+            # process hand the foreground over, so raise Unity's window from here; the camera then checks it.
             try:
-                import ctypes
-                ctypes.windll.user32.AllowSetForegroundWindow(pid)  # type: ignore[attr-defined]
+                front = _raise_windows(pid)
+                locked = not front and _foreground_exe().lower() == "lockapp.exe"
             except (OSError, AttributeError):
-                pass
+                locked = False
+            if locked:
+                raise CameraError("This computer is locked (the Windows lock screen is in front), so Unity's window "
+                                  "cannot be shown or read. Unlock it and keep it unlocked during the run.")
         elif system == "Darwin":
             script = f'tell application "System Events" to set frontmost of (first process whose unix id is {pid}) to true'
             subprocess.run(["osascript", "-e", script], capture_output=True, timeout=15)

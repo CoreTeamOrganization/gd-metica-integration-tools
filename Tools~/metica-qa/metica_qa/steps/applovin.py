@@ -1,7 +1,7 @@
 """AppLovin ads, on a build with Metica on in Firebase Remote Config.
 
-Data cleared. The proxy refuses Firebase Remote Config for the first seconds (Wi-Fi stays on), so the Metica value
-does not arrive and the game starts on AppLovin. Then everything goes through: AppLovin shows its ads, and the
+Data cleared. Game Probe accepts the privacy policy. The proxy fails Firebase Remote Config until the game has
+picked its main network (Wi-Fi stays on), so the Metica value does not arrive and the game starts on AppLovin. Then everything goes through: AppLovin shows its ads, and the
 remote fetch saves Metica for the next launch. Every ad that pays revenue goes into the ad map.
 Searches: [SDK], showing.
 """
@@ -26,20 +26,25 @@ def run(ctx: Context, r: StepRun) -> None:
     try:
         proxy.block(cfg.data["remote_config_hosts"])
         t0 = time.monotonic()
+        # pm clear, launch, Game Probe accepts the privacy policy (the GD SDK starts only after it)
         s = ctx.new_session("applovin", clear=True)
         dl = Deadline(cfg.timeout("fresh"))
         count = ctx.expect(r, P.SESSION_COUNT_1, dl.left())
-        main = ctx.expect(r, P.MAIN_APPLOVIN_UNASSIGNED, dl.left())
-        got = ctx.wait_main(s, 0)
+        # Remote Config stays blocked until the game has picked its main network: the fetch starts only after the
+        # privacy policy, so a fixed hold from the launch can end before it
+        got = ctx.wait_main(s, dl.left())
+        main = s.find(P.MAIN_APPLOVIN_UNASSIGNED)
+        ctx.record(r, P.MAIN_APPLOVIN_UNASSIGNED, main, s, cfg.timeout("fresh"))
         left = hold - (time.monotonic() - t0)
         if left > 0:
             time.sleep(left)
         proxy.block([])
+        held = time.monotonic() - t0
         r.note(f"Firebase Remote Config was refused {proxy.refused_count('firebaseremoteconfig')} time(s) in the "
-               f"first {hold:.0f} s, then let through.")
+               f"first {held:.0f} s (until the main network was chosen), then let through.")
         ctx.shoot(r, "applovin_sdk", P.FILTERS["sdk"], ctx.lines(count[:1] + main[:1]))
         if got and got[0] != "AppLovin":
-            r.note(f"The game started on {got[0]} ({s.path.name}:{got[2].lineno}): the Metica value arrived early.")
+            r.note(f"The game started on {got[0]} ({s.path.name}:{got[2].lineno}) with Remote Config blocked.")
             return
     finally:
         ctx.unroute_proxy()

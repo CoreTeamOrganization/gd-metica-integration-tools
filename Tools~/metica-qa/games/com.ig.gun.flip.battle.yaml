@@ -1,0 +1,18 @@
+# Gun Flip Battle (GD SDK 5.4.0). Defaults: games/example.yaml.
+package: com.ig.gun.flip.battle
+name: Gun Flip Battle
+
+test_user_ids:
+  trial: metica-force-test
+  holdout: metica-force-holdout
+
+driver: auto
+taps: {}
+
+# This GD SDK never logs "Remote Switch saved". The game's own line shows the Remote Config fetch arrived
+# (the Metica switch check screenshots it, next to the SDK's UseMetica value).
+remote_fetch_line:
+  text: "[GARemoteConfigBridge] Raw JSON from Firebase (Unity)"
+  regex: '\[GARemoteConfigBridge\] Raw JSON from Firebase:'
+  tag: Unity
+  search: "Raw JSON from Firebase"

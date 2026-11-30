@@ -14,7 +14,7 @@ from metica_qa.checks import ref
 from metica_qa.config import FULLSCREEN, Config
 from metica_qa.driver import LABEL, Driver
 from metica_qa.logcat import Found, LogLine, LogSession, Where
-from metica_qa.player import Goal
+from metica_qa.player import PRIVACY, Goal
 from metica_qa.state import NO_CAMERA, RunState
 
 FOLLOW_WAIT = 20.0   # s for a launched app's process to appear, so the Logcat window can select it
@@ -148,7 +148,38 @@ class Context:
         else:
             self.adb.launch()
         self.follow(s)
+        if clear:
+            self.pass_privacy(s)
         return s
+
+    def pass_privacy(self, s: LogSession) -> None:
+        """Data cleared: the game shows its privacy policy first, and the GD SDK (ads, Remote Config, the main
+        network) starts only once it is accepted. Game Probe taps Accept; without it, the tester does.
+        Done when the acceptance (or the main network, for a game without the panel) is in the log."""
+        done = lambda: s.find(P.PRIVACY_ACCEPTED) or s.find(P.MAIN_ANY)  # noqa: E731
+        timeout = self.cfg.timeout("privacy")
+        if s.wait_for(P.MAIN_ANY, self.cfg.timeout("no_privacy")):   # no privacy panel in this game
+            return
+        if self.player is None:
+            self.say("  Accept the privacy policy on the phone, if it asks.")
+            deadline = Deadline(timeout)
+            while not done() and deadline.left() > 0:
+                time.sleep(0.5)
+            return
+        self.player.start(f"privacy_{s.label}", [], "", max(1.0, timeout / 60), template=PRIVACY)
+        deadline = Deadline(timeout)
+        try:
+            while not done() and deadline.left() > 0 and self.player.running():
+                time.sleep(0.5)
+        finally:
+            self.player.stop(grace=20)
+        if not done():      # the acceptance can reach the log just after Game Probe ended
+            s.wait_for(P.PRIVACY_ACCEPTED, LATE_LINES)
+        if s.find(P.PRIVACY_ACCEPTED):
+            self.say("  privacy policy accepted (Game Probe)")
+        elif not done():
+            err = self.player.error()
+            self.say(f"  the privacy policy was not accepted within {timeout:.0f} s" + (f": {err}" if err else ""))
 
     def follow(self, s: LogSession) -> None:
         """Point the Logcat window at the new process, so it reads this session from its first line.
