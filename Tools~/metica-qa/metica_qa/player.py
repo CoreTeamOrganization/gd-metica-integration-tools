@@ -44,6 +44,28 @@ class PlayerError(RuntimeError):
     pass
 
 
+def claude_exe() -> Optional[str]:
+    """The Claude Code CLI as a file Node's execFile can start.
+
+    On Windows npm puts claude.cmd / claude.ps1 shims on PATH; execFile cannot run those (no shell), and Game
+    Probe then says Claude Code is not installed. The real program is the package's bin/claude.exe (or the native
+    installer's claude.exe). Game Probe uses CLAUDE_PATH first."""
+    import os
+    if os.environ.get("CLAUDE_PATH"):
+        return os.environ["CLAUDE_PATH"]
+    found = shutil.which("claude")
+    if not found:
+        return None
+    p = Path(found)
+    if p.suffix.lower() == ".exe" or (p.suffix == "" and os.name != "nt"):
+        return str(p)
+    for exe in (p.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe",
+                Path.home() / ".local" / "bin" / "claude.exe"):
+        if exe.is_file():
+            return str(exe)
+    return shutil.which("claude.exe")
+
+
 class ProbePlayer:
     kind = "probe"
 
@@ -84,8 +106,13 @@ class ProbePlayer:
         args = [self.node, str(LAUNCHER), "--probe", str(self.probe_dir), "--dir", str(d), "--serial", self.adb.serial,
                 "--package", self.cfg.package, "--title", self.cfg.name, "--minutes", str(int(round(minutes))),
                 "--model", self.cfg.data.get("probe_model") or "sonnet", "--goal", str(d / "goal.md")]
+        import os
+        env = dict(os.environ)
+        exe = claude_exe()
+        if exe:
+            env["CLAUDE_PATH"] = exe
         self.proc = subprocess.Popen(args, cwd=str(self.probe_dir), stdout=log, stderr=subprocess.STDOUT,
-                                     start_new_session=True)
+                                     start_new_session=True, env=env)
         self.dir = d
         self.started = time.time()
         self.say(f"  Game Probe is playing ({int(round(minutes))} min at most): {d.relative_to(self.folder)}")
