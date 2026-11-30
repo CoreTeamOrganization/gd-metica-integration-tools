@@ -153,8 +153,12 @@ class Context:
             # thread stopped at "Firebase dependencies still not available", Accept did nothing): clear and relaunch
             tries = 1 + int(self.cfg.data.get("privacy_relaunches", 1))
             for i in range(1, tries + 1):
-                if self.pass_privacy(s) or i == tries:
+                if self.pass_privacy(s):
                     break
+                if i == tries:
+                    # nothing in this check can happen past a hung privacy panel: say so, do not play on
+                    raise StepError(f"The game never got past its privacy panel in {tries} cleared launch(es) "
+                                    f"({s.path.name}). The last log lines show where it stopped.")
                 self.say(f"  the game did not get past its privacy panel: pm clear and launch again ({i + 1} of {tries})")
                 self.adb.force_stop()
                 self.adb.launch_clean()
