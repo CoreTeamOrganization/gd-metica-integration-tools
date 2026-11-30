@@ -16,9 +16,15 @@ def run(ctx: Context, r: StepRun) -> None:
             r.note(f"This build ({gd}) never logs 'Remote Switch saved': the fetch is shown by the game's own line.")
             fetched = ctx.expect(r, P.custom("remote_fetch_line", spec), ctx.cfg.timeout("remote"))
             ctx.shoot(r, "metica_remote_fetch", spec.get("search") or spec["regex"], ctx.lines(fetched[:1]))
-            use = ctx.expect(r, P.REMOTE_USE_METICA, ctx.cfg.timeout("relaunch"))
-            ctx.shoot(r, "metica_remote_use_metica", P.FILTERS["use_metica"], ctx.lines(use[:1]))
-            saved = use
+            # the SDK logs UseMetica's value only on the first fetch after a data clear ("1st RemoteValue"): extra
+            # proof when this launch has it, never a failure when it does not
+            use = s1.wait_for(P.REMOTE_USE_METICA, 5)
+            if use:
+                ctx.record(r, P.REMOTE_USE_METICA, use, s1, 5)
+                ctx.shoot(r, "metica_remote_use_metica", P.FILTERS["use_metica"], ctx.lines(use[:1]))
+            else:
+                r.note("UseMetica's value is logged only on the first fetch after a data clear; not in this launch.")
+            saved = fetched
         else:
             r.note(f"This build ({gd}) never logs 'Remote Switch saved', so only the relaunch on Metica is checked.")
     else:
