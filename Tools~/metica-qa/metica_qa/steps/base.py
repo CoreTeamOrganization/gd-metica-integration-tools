@@ -149,23 +149,32 @@ class Context:
             self.adb.launch()
         self.follow(s)
         if clear:
-            self.pass_privacy(s)
+            # a first launch can hang before its privacy panel answers (seen on com.ig.gun.flip.battle: Unity's main
+            # thread stopped at "Firebase dependencies still not available", Accept did nothing): clear and relaunch
+            tries = 1 + int(self.cfg.data.get("privacy_relaunches", 1))
+            for i in range(1, tries + 1):
+                if self.pass_privacy(s) or i == tries:
+                    break
+                self.say(f"  the game did not get past its privacy panel: pm clear and launch again ({i + 1} of {tries})")
+                self.adb.force_stop()
+                self.adb.launch_clean()
+                self.follow(s)
         return s
 
-    def pass_privacy(self, s: LogSession) -> None:
+    def pass_privacy(self, s: LogSession) -> bool:
         """Data cleared: the game shows its privacy policy first, and the GD SDK (ads, Remote Config, the main
         network) starts only once it is accepted. Game Probe taps Accept; without it, the tester does.
-        Done when the acceptance (or the main network, for a game without the panel) is in the log."""
-        done = lambda: s.find(P.PRIVACY_ACCEPTED) or s.find(P.MAIN_ANY)  # noqa: E731
+        Done (True) when the acceptance (or the main network, for a game without the panel) is in the log."""
+        done = lambda: bool(s.find(P.PRIVACY_ACCEPTED) or s.find(P.MAIN_ANY))  # noqa: E731
         timeout = self.cfg.timeout("privacy")
         if s.wait_for(P.MAIN_ANY, self.cfg.timeout("no_privacy")):   # no privacy panel in this game
-            return
+            return True
         if self.player is None:
             self.say("  Accept the privacy policy on the phone, if it asks.")
             deadline = Deadline(timeout)
             while not done() and deadline.left() > 0:
                 time.sleep(0.5)
-            return
+            return done()
         self.player.start(f"privacy_{s.label}", [], "", max(1.0, timeout / 60), template=PRIVACY)
         deadline = Deadline(timeout)
         try:
@@ -181,6 +190,7 @@ class Context:
             err = self.player.error()
             self.say(f"  the privacy policy was not accepted: {err}" if err else
                      f"  the privacy policy was not accepted within {timeout:.0f} s")
+        return done()
 
     def follow(self, s: LogSession) -> None:
         """Point the Logcat window at the new process, so it reads this session from its first line.

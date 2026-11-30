@@ -20,6 +20,9 @@ Lives in `Tools~/` so Unity ignores it. Workflow page: https://claude.ai/artifac
 | Adjust revenue callbacks | test copy (capture certificate built in, data cleared), traffic over USB | `revenue` | each Metica revenue line has an Adjust `POST /ad_revenue` with the same amount at 6 decimals, within 3 s, answered 200/202 |
 
 - **Who plays:** Game Probe (Claude), told which ads to show; the tool ends its run once the log has every line.
+- **Ad formats per network:** the page (and `networks:` in the game's YAML) says which formats AdMob, AppLovin and
+  Metica show in this game; each check tests only those. Metica never has app open. With "Metica follows AppLovin"
+  on, Metica's list is AppLovin's. Continue saves the choice to `games/<package>.yaml`; `run --networks <json>` too.
 - **Privacy policy:** after every `pm clear` the GD SDK waits for its privacy panel. Game Probe accepts it first
   (done at `[SDK] On Privacy Policy panel accepted`); without Game Probe the tester taps it.
 - **Blocking a host:** the proxy answers its TLS with its own certificate, which a release build refuses. A refused

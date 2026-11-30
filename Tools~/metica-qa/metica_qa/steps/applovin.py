@@ -15,7 +15,8 @@ from metica_qa.steps.base import Context, Deadline, StepRun
 
 
 def _applovin(name):
-    names = {"interstitial": ("Interstitial",), "rewarded": ("Rewarded", "RewardedInterstitial")}[name]
+    names = {"interstitial": ("Interstitial",), "rewarded": ("Rewarded", "RewardedInterstitial"),
+             "app_open": ("AppOpen",)}[name]
     return lambda m: m.group(1) in names
 
 
@@ -49,13 +50,18 @@ def run(ctx: Context, r: StepRun) -> None:
     finally:
         ctx.unroute_proxy()
 
+    # only the formats AppLovin shows in this game (networks.applovin)
+    fmts = cfg.formats_for("applovin")
     required = cfg.applovin_required
     goals = [Goal("banner", P.APPLOVIN[k], label=k) for k in required]
-    if "mrec" in cfg.formats:
+    if "mrec" in fmts:
         goals.append(Goal("mrec", P.APPLOVIN["max_mrec"], label="max_mrec"))
-    for fmt in ("interstitial", "rewarded"):
-        if fmt in cfg.formats:
+    for fmt in ("interstitial", "rewarded", "app_open"):
+        if fmt in fmts:
             goals.append(Goal(fmt, P.APPLOVIN_REVENUE, where=_applovin(fmt), label=f"applovin_{fmt}"))
+    skipped = [f for f in ("banner", "mrec", "interstitial", "rewarded", "app_open") if f not in fmts]
+    if skipped:
+        r.note("Not tested (AppLovin does not show them in this game): " + ", ".join(skipped) + ".")
     ctx.play_until(r, "applovin", goals)
 
     proof = []

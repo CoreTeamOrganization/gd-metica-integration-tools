@@ -49,6 +49,22 @@ button:disabled{opacity:.5;cursor:default}
 .th .nm{font:12.5px ui-monospace,monospace;margin-top:4px;overflow-wrap:anywhere}
 .th .st{font-size:12.5px;color:var(--mute)}
 .big{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:0 0 6px}
+.nets{margin-top:14px}
+.netgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.net{border:1px solid var(--rule);border-radius:8px;padding:10px;background:var(--app)}
+.net h4{margin:0 0 8px;font-size:15px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.net h4 span{font-weight:400;color:var(--mute);font-size:13px}
+.net.locked .fmts{opacity:.75}
+.fmts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;min-height:32px}
+.fmt{display:inline-flex;align-items:center;gap:2px;font-size:14px;border:1px solid var(--rule);border-radius:999px;padding:2px 4px 2px 10px;background:var(--bg)}
+.fmt button{font:600 15px system-ui,sans-serif;line-height:1;background:none;color:var(--mute);border:0;border-radius:50%;padding:0;min-height:28px;min-width:28px}
+.fmt button:hover:not(:disabled){color:var(--bad);background:var(--plane)}
+.net select{width:auto;font-size:14px;padding:5px 8px}
+.none{font-size:14px;color:var(--mute);align-self:center}
+.follow{display:flex;gap:10px;align-items:flex-start;margin:12px 0 0;font-weight:400}
+.follow input{width:20px;height:20px;margin:2px 0 0;flex:none}
+.follow .d{display:block;color:var(--mute);font-size:13px}
+@media(max-width:800px){.netgrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:1000px){.runv{grid-template-columns:200px minmax(0,1fr)}.runv .rail{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.runv .right{grid-column:2}}
 @media(max-width:700px){.two,.runv{grid-template-columns:minmax(0,1fr)}.runv .right{grid-column:1}}
 </style>
@@ -66,6 +82,71 @@ const post = (p, body) => fetch(p, { method: 'POST', headers: { 'Content-Type': 
   .then(r => r.json()).then(j => { if (j.error) alert(j.error); return j; });
 const fmt = s => s ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : '';
 let devices = [], view = '', S = null;
+
+// ---- which ad formats each network shows in this game: only these are tested ----
+const NAMES = { admob: 'AdMob', applovin: 'AppLovin', metica: 'Metica' };
+const ORDER = ['interstitial', 'banner', 'mrec', 'rewarded', 'app_open'];
+const LABEL = { interstitial: 'Interstitial', banner: 'Banner', mrec: 'MREC', rewarded: 'Rewarded', app_open: 'App open' };
+const METICA_OK = f => f !== 'app_open';           // Metica does not serve app open ads
+let NET = null, netPkg = null, netDirty = false;
+
+async function loadNetworks(pkg) {
+  const doc = await fetch('/api/networks' + (pkg ? '?package=' + encodeURIComponent(pkg) : '')).then(r => r.json()).catch(() => null);
+  netPkg = pkg || '';
+  if (doc && !doc.error && (!NET || !netDirty)) {
+    NET = { networks: doc.networks, metica_follows_applovin: doc.metica_follows_applovin };
+    renderNets();
+  }
+}
+
+function syncMetica() {
+  if (NET.metica_follows_applovin) NET.networks.metica = NET.networks.applovin.filter(METICA_OK);
+}
+
+function netsPanel() {
+  if (!NET) return '<div class="pn nets"><h3>Which ads each network shows</h3><p class="wait">Loading…</p></div>';
+  const follow = NET.metica_follows_applovin;
+  const col = net => {
+    const has = ORDER.filter(f => NET.networks[net].includes(f));
+    const locked = net === 'metica' && follow;
+    const can = ORDER.filter(f => !has.includes(f) && (net !== 'metica' || METICA_OK(f)));
+    return `<div class="net${locked ? ' locked' : ''}"><h4>${NAMES[net]} <span>${locked ? 'same as AppLovin' : has.length + ' of ' + (net === 'metica' ? 4 : 5)}</span></h4>
+      <div class="fmts">${has.map(f => `<span class="fmt">${LABEL[f]}<button type="button" data-net="${net}" data-rm="${f}" ${locked ? 'disabled' : ''} aria-label="Remove ${LABEL[f]} from ${NAMES[net]}" title="${locked ? 'Metica follows AppLovin: edit AppLovin, or switch that off' : 'Remove'}">×</button></span>`).join('') || '<span class="none">None: not tested</span>'}</div>
+      <select data-add="${net}" aria-label="Add a format to ${NAMES[net]}" ${locked || !can.length ? 'disabled' : ''}><option value="">+ Add format</option>${can.map(f => `<option value="${f}">${LABEL[f]}</option>`).join('')}</select></div>`;
+  };
+  return `<div class="pn nets"><h3>Which ads each network shows <span>only these formats are tested for that network · saved for this game when you press Continue</span></h3>
+    <div class="netgrid">${['admob', 'applovin', 'metica'].map(col).join('')}</div>
+    <label class="follow"><input type="checkbox" role="switch" id="follow" ${follow ? 'checked' : ''}><span>Metica follows AppLovin
+      <span class="d">On: adding, removing or changing a format on AppLovin does the same on Metica (except app open, which Metica does not serve). Off: edit Metica on its own.</span></span></label></div>`;
+}
+
+function renderNets() {
+  const el = document.getElementById('nets');
+  if (el) el.innerHTML = netsPanel();
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-rm]');
+  if (!b || !NET) return;
+  const net = b.dataset.net;
+  NET.networks[net] = NET.networks[net].filter(f => f !== b.dataset.rm);
+  if (net === 'applovin') syncMetica();
+  netDirty = true;
+  renderNets();
+});
+document.addEventListener('change', e => {
+  if (!NET) return;
+  if (e.target.id === 'follow') {
+    NET.metica_follows_applovin = e.target.checked;
+    syncMetica();
+  } else if (e.target.dataset && e.target.dataset.add && e.target.value) {
+    const net = e.target.dataset.add;
+    NET.networks[net] = ORDER.filter(f => f === e.target.value || NET.networks[net].includes(f));
+    if (net === 'applovin') syncMetica();
+  } else return;
+  netDirty = true;
+  renderNets();
+});
 
 async function loadDevices() {
   devices = await fetch('/api/devices').then(r => r.json()).catch(() => []);
@@ -93,7 +174,8 @@ function setup() {
     <li>${icon()}<span>Unity open with the Logcat Camera project<span class="d">for the Logcat screenshots</span></span></li>
     <li>${icon()}<span>Phone unlocked, USB debugging allowed<span class="d">the tool keeps the screen on during the run</span></span></li>
     <li>${icon()}<span>Claude signed in (Game Probe plays the game)</span></li>
-  </ul></div></div>`;
+    <li>${icon()}<span>This computer unlocked for the whole run<span class="d">the Logcat screenshots read Unity's window off the screen</span></span></li>
+  </ul></div></div><div id="nets">${netsPanel()}</div>`;
 }
 
 function installing() {
@@ -106,7 +188,7 @@ function confirm() {
     <div class="checks">${S.checks.map(c => `<label><input type="checkbox" class="step" value="${c.key}" checked> ${esc(c.title)}</label>`).join('')}</div>
     <div class="checks"><label><input type="checkbox" id="cam" checked> Logcat screenshots (Unity Logcat Camera)</label></div>
     <button id="cont">Continue</button> <button class="ghost" id="back">Cancel</button></div>
-    <div class="pn"><h3>Installed</h3><div class="log">${esc(S.log.join('\n'))}</div></div></div>`;
+    <div class="pn"><h3>Installed</h3><div class="log">${esc(S.log.join('\n'))}</div></div></div><div id="nets">${netsPanel()}</div>`;
 }
 
 function stepState(key) {
@@ -143,15 +225,21 @@ function render(force) {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   on('go', () => post('/api/install', { drive: $('#drive').value, device: $('#device').value }).then(tick));
   on('refresh', loadDevices);
-  on('cont', () => post('/api/continue', { steps: [...document.querySelectorAll('.step:checked')].map(x => x.value), camera: $('#cam').checked }).then(tick));
+  on('cont', () => post('/api/continue', { steps: [...document.querySelectorAll('.step:checked')].map(x => x.value), camera: $('#cam').checked, networks: NET }).then(tick));
   on('back', () => post('/api/reset').then(tick));
   on('stop', () => post('/api/stop'));
   on('new', () => post('/api/reset').then(() => { view = ''; tick(); }));
 }
 
 async function tick() {
-  try { S = await fetch('/api/state').then(r => r.json()); render(); } catch {}
+  try {
+    S = await fetch('/api/state').then(r => r.json());
+    const pkg = (S.info && S.info.package) || '';
+    if (pkg && pkg !== netPkg) loadNetworks(pkg);     // the game's saved choice, unless you already edited
+    render();
+  } catch {}
 }
+loadNetworks('');
 loadDevices();
 tick();
 setInterval(tick, 1500);

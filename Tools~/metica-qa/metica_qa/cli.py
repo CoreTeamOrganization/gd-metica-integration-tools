@@ -19,7 +19,7 @@ from datetime import datetime
 from metica_qa import __version__
 from metica_qa.adb import AdbError, find_adb, list_devices
 from metica_qa.camera_client import DEFAULT_URL, Camera, CameraError, row_of
-from metica_qa.config import DRIVERS, Config, ConfigError
+from metica_qa.config import DRIVERS, Config, ConfigError, parse_networks
 from metica_qa.steps import KEYS
 
 GAMES = Path(__file__).resolve().parents[1] / "games"
@@ -38,6 +38,12 @@ def _config(args) -> Config:
         raise ConfigError("Give --config games/<package>.yaml (or --package <name>).")
     overrides = {"apk": str(Path(args.apk).expanduser().resolve()) if getattr(args, "apk", None) else None,
                  "drive": getattr(args, "drive", None), "driver": getattr(args, "driver", None)}
+    if getattr(args, "networks", None):
+        import json
+        try:
+            overrides.update(parse_networks(json.loads(args.networks)))
+        except ValueError as e:
+            raise ConfigError(f"--networks is not JSON: {e}") from e
     if path is None:
         overrides["package"] = args.package
     cfg = Config.load(path, overrides)
@@ -212,6 +218,9 @@ def main(argv=None) -> int:
     r.add_argument("--resume", nargs="?", const=True, default=None, metavar="RUN_DIR",
                    help="continue the latest run for this package (or RUN_DIR); passed steps are skipped")
     r.add_argument("--driver", choices=DRIVERS, help="how ads are shown (overrides the config)")
+    r.add_argument("--networks", metavar="JSON",
+                   help='ad formats per network, as the page sends them: {"networks": {"admob": [...], "applovin": '
+                        '[...], "metica": [...]}, "metica_follows_applovin": true} (overrides the config)')
     r.add_argument("--no-install", action="store_true", help="use the app already on the device")
     r.add_argument("--out", default="qa-runs", help="output root (default: ./qa-runs)")
     r.add_argument("--camera", default=DEFAULT_URL, help=f"Logcat Camera URL (default {DEFAULT_URL})")

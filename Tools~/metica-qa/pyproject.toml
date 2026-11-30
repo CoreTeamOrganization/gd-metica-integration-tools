@@ -7,7 +7,7 @@ name = "metica-qa"
 version = "0.1.0"
 description = "One-command Metica integration QA for GD SDK games: adb, raw logcat, pass/fail, evidence."
 requires-python = ">=3.10"
-dependencies = ["PyYAML>=6", "mitmproxy>=12"]
+dependencies = ["PyYAML>=6", "mitmproxy>=12", "ruamel.yaml>=0.18"]   # ruamel: the page saves a game's networks, comments kept
 
 [project.optional-dependencies]
 test = ["pytest>=7"]

@@ -13,6 +13,10 @@ from metica_qa.steps.metica import revenue_of
 
 
 def _one(ctx: Context, r: StepRun, group: str) -> None:
+    fmts = [f for f in ("interstitial", "rewarded") if f in ctx.cfg.formats_for("metica")]
+    if not fmts:
+        r.skip("Metica shows no interstitial or rewarded ads in this game (networks.metica).")
+        return
     prop = ctx.cfg.test_user_prop
     uid = ctx.cfg.test_user_ids[group]
     ctx.say(f"  setprop {prop} {uid}")
@@ -26,7 +30,10 @@ def _one(ctx: Context, r: StepRun, group: str) -> None:
     else:
         r.note(f"'{uid}' is not in the app log; the Metica dashboard confirms the group.")
     goals = [Goal(f, P.METICA_REVENUE, count=ctx.cfg.count(f), where=revenue_of(P.REVENUE_NAME[f]), label=f)
-             for f in ("interstitial", "rewarded")]
+             for f in fmts]
+    if len(fmts) < 2:
+        r.note(f"Only {fmts[0]} is tested: Metica shows no {'rewarded' if fmts == ['interstitial'] else 'interstitial'} "
+               "ads in this game.")
     ctx.play_until(r, group, goals)
     proof = []
     for g in goals:

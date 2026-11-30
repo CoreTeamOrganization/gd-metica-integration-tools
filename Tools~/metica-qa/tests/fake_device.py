@@ -89,6 +89,8 @@ class FakeAdb:
         self.privacy = privacy           # the game shows a privacy panel after pm clear; the SDK waits for it
         self.privacy_open = False
         self.privacy_accepts = 0
+        self.privacy_hangs = 0           # how many cleared launches hang on the panel (Accept does nothing)
+        self.hung = False
 
     # -- log output --
     def line(self, tag, msg, level="I", pid=None, now=None):
@@ -165,6 +167,8 @@ class FakeAdb:
 
     def accept_privacy(self):
         """Game Probe tapped Accept on the privacy panel: the GD SDK starts."""
+        if self.hung:                      # this launch hung before the panel answers: Accept does nothing
+            return
         if self.privacy_open and self.pid:
             self.privacy_open = False
             self.privacy_accepts += 1
@@ -172,6 +176,9 @@ class FakeAdb:
             self._start_sdk()
 
     def launch_clean(self):
+        self.hung = self.privacy and self.privacy_hangs > 0     # this launch hangs on its panel
+        if self.hung:
+            self.privacy_hangs -= 1
         self.force_stop()
         self.calls.append(("launch_clean",))
         self.clear_data()

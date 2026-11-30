@@ -181,6 +181,16 @@ def test_game_probe_accepts_privacy_after_pm_clear(make_cfg, tmp_path):
     assert any("privacy policy accepted (Game Probe)" in line for line in out)
 
 
+def test_a_launch_hung_on_the_privacy_panel_is_cleared_and_relaunched(make_cfg, tmp_path):
+    adb = FakeAdb(privacy=True)
+    adb.privacy_hangs = 1
+    player = FakePlayer(adb)
+    code, state, out = _run(make_cfg(), adb, tmp_path, player=player, steps=["admob"])
+    assert _statuses(state)["admob"] == "PASS", _dump(state)
+    assert adb.calls.count(("launch_clean",)) == 2 and adb.privacy_accepts == 1
+    assert any("did not get past its privacy panel: pm clear and launch again (2 of 2)" in line for line in out)
+
+
 def test_switch_uses_the_games_fetch_line_when_the_sdk_has_no_saved_line(make_cfg, tmp_path, monkeypatch):
     from metica_qa.steps.base import Context
     monkeypatch.setattr(Context, "build_logs", lambda self, key: False if key == "remote_saved" else None)
@@ -200,6 +210,44 @@ def test_switch_uses_the_games_fetch_line_when_the_sdk_has_no_saved_line(make_cf
     assert step["status"] == "PASS", _dump(state)
     labels = [c["label"] for c in step["checks"]]
     assert "Raw JSON" in labels and any("UseMetica" in lb for lb in labels)
+
+
+def test_networks_limit_what_each_check_tests(make_cfg, tmp_path):
+    # a game without rewarded ads: no network is asked for one; Metica follows AppLovin
+    nets = {"admob": ["interstitial", "banner", "mrec", "app_open"],
+            "applovin": ["interstitial", "banner", "mrec", "app_open"], "metica": ["banner"]}
+    adb = FakeAdb()
+    player = FakePlayer(adb)
+    code, state, _ = _run(make_cfg(networks=nets, metica_follows_applovin=True), adb, tmp_path, player=player,
+                          steps=["applovin", "admob", "switch", "metica", "trial"])
+    assert _statuses(state)["metica"] == "PASS", _dump(state)
+    asked = [fmt for _, goals, _ in player.runs for fmt, _ in goals]
+    assert "rewarded" not in asked and "interstitial" in asked
+    metica = state.data["steps"]["metica"]
+    assert not any("Rewarded" in c["label"] for c in metica["checks"])
+    assert any("rewarded" in n for n in metica["notes"])           # follows AppLovin: banner list ignored
+    trial = state.data["steps"]["trial"]
+    assert [c["label"] for c in trial["checks"] if "revenue" in c["label"]] == ["5 × [Metica] Interstitial revenue paid"]
+
+
+def test_networks_config_rules(make_cfg, tmp_path):
+    from metica_qa.config import ConfigError, parse_networks, save_networks
+    cfg = make_cfg(networks={"metica": ["banner"]}, metica_follows_applovin=False)
+    assert cfg.formats_for("metica") == ["banner"]
+    assert cfg.formats_for("admob") == ["interstitial", "banner", "mrec", "rewarded", "app_open"]
+    with pytest.raises(ConfigError, match="does not serve app open"):
+        make_cfg(networks={"metica": ["app_open"]}, metica_follows_applovin=False)
+    doc = parse_networks({"networks": {"admob": ["banner"], "applovin": ["app_open", "banner"], "metica": []},
+                          "metica_follows_applovin": True})
+    assert doc["networks"]["metica"] == ["banner"] and doc["networks"]["applovin"] == ["banner", "app_open"]
+    # saving keeps the YAML's comments and other keys
+    f = tmp_path / "g.yaml"
+    f.write_text("# my game\npackage: com.x.y\nname: X  # shown name\n", encoding="utf-8")
+    save_networks(f, "com.x.y", doc)
+    text = f.read_text(encoding="utf-8")
+    assert "# my game" in text and "# shown name" in text and "metica_follows_applovin: true" in text
+    from metica_qa.config import Config
+    assert Config.load(f).formats_for("applovin") == ["banner", "app_open"]
 
 
 def test_ctrl_c_at_metica_on_question_stops_cleanly(make_cfg, tmp_path):

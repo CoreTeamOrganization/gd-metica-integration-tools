@@ -9,6 +9,13 @@ test_user_ids:
 driver: auto
 taps: {}
 
+# Which ads each network shows in this game (the page edits this). No rewarded ads in this game.
+networks:
+  admob: [interstitial, banner, mrec, app_open]
+  applovin: [interstitial, banner, mrec, app_open]
+  metica: [interstitial, banner, mrec]
+metica_follows_applovin: true
+
 # This GD SDK never logs "Remote Switch saved". The game's own line shows the Remote Config fetch arrived
 # (the Metica switch check screenshots it, next to the SDK's UseMetica value).
 remote_fetch_line:

@@ -20,6 +20,8 @@ import yaml
 # Canonical ad formats. The revenue log names them differently; see REVENUE_NAME.
 FORMATS = ("banner", "interstitial", "rewarded", "mrec", "app_open")
 FULLSCREEN = ("interstitial", "rewarded", "app_open")
+NETWORKS = ("admob", "applovin", "metica")
+METICA_FORMATS = ("interstitial", "banner", "mrec", "rewarded")   # Metica never serves app open
 DRIVERS = ("auto", "probe", "hook", "taps", "manual")
 
 DEFAULTS: dict[str, Any] = {
@@ -45,6 +47,7 @@ DEFAULTS: dict[str, Any] = {
     "remote_block_seconds": 10,
     "applovin_hosts": ["applovin.com", "applvn.com"],   # gd-ad-sdk-validator hosts.py
     "switch_attempts": 3,           # launches before giving up on Metica being main
+    "privacy_relaunches": 1,        # pm clear + launch again when a first launch hangs on its privacy panel
     "adjust_window": [-0.5, 3.0],   # s: an Adjust ad_revenue counts for a Metica line sent this long after it
     "dashboard": {"url": None, "state": "storage_state.json"},
     "qa_hook": {
@@ -58,8 +61,15 @@ DEFAULTS: dict[str, Any] = {
     # Each entry is a list of taps: [x, y] or [x, y, seconds_to_wait_after].
     # Keys: banner, interstitial, rewarded, mrec, app_open, close.
     "taps": {},
-    # Formats this game has. The Metica step expects a revenue line for each (not app_open).
-    "formats": ["banner", "interstitial", "rewarded", "mrec"],
+    # Which ad formats each network shows in this game: the checks test only these (the page edits them).
+    # Metica never serves app open. metica_follows_applovin: Metica's list is AppLovin's (minus app open).
+    "networks": {
+        "admob": ["interstitial", "banner", "mrec", "rewarded", "app_open"],
+        "applovin": ["interstitial", "banner", "mrec", "rewarded", "app_open"],
+        "metica": ["interstitial", "banner", "mrec", "rewarded"],
+    },
+    "metica_follows_applovin": True,
+    "formats": None,                # old key: one list for AppLovin and Metica; use networks
     "admob": {"required": ["init", "banner_loaded", "appopen_showed"]},
     "applovin": {"required": ["banner_showing", "max_banner"], "optional": ["max_mrec"]},
     "retries": {"no_fill": 3},      # extra attempts when an ad does not show
@@ -91,6 +101,44 @@ _APPLOVIN_KEYS = ("banner_showing", "max_banner", "max_mrec")
 
 class ConfigError(ValueError):
     pass
+
+
+def parse_networks(doc: dict) -> dict:
+    """{networks: {admob, applovin, metica}, metica_follows_applovin} from the page or --networks, checked."""
+    nets = (doc or {}).get("networks") or {}
+    follows = bool((doc or {}).get("metica_follows_applovin", True))
+    out = {}
+    for net in NETWORKS:
+        fmts = nets.get(net)
+        if not isinstance(fmts, list):
+            raise ConfigError(f"networks.{net} must be a list of formats")
+        bad = [f for f in fmts if f not in FORMATS]
+        if bad:
+            raise ConfigError(f"networks.{net}: unknown {bad}; known: {', '.join(FORMATS)}")
+        out[net] = [f for f in FORMATS if f in fmts]       # canonical order, no repeats
+    if follows:
+        out["metica"] = [f for f in out["applovin"] if f in METICA_FORMATS]
+    elif "app_open" in out["metica"]:
+        raise ConfigError("networks.metica: Metica does not serve app open ads")
+    return {"networks": out, "metica_follows_applovin": follows}
+
+
+def save_networks(path: Path, package: str, doc: dict) -> Path:
+    """Write the page's choice into the game's YAML (made if missing), keeping its comments and other keys."""
+    from ruamel.yaml import YAML
+    doc = parse_networks(doc)
+    y = YAML()
+    y.preserve_quotes = True
+    path = Path(path)
+    data = y.load(path.read_text(encoding="utf-8")) if path.is_file() else None
+    if data is None:
+        data = {"package": package}
+    data["networks"] = {n: list(doc["networks"][n]) for n in NETWORKS}
+    data["metica_follows_applovin"] = doc["metica_follows_applovin"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        y.dump(data, f)
+    return path
 
 
 def deep_merge(base: dict, over: dict) -> dict:
@@ -139,9 +187,18 @@ class Config:
             raise ConfigError(f"package is missing or not a valid Android package name: {pkg!r}")
         if d["driver"] not in DRIVERS:
             raise ConfigError(f"driver must be one of {', '.join(DRIVERS)}, not {d['driver']!r}")
-        bad = [f for f in d["formats"] if f not in FORMATS]
-        if bad:
-            raise ConfigError(f"formats: unknown {bad}; known: {', '.join(FORMATS)}")
+        if d.get("formats") is not None:     # old single list: AppLovin and Metica
+            d["networks"]["applovin"] = list(d["formats"])
+            d["networks"]["metica"] = [f for f in d["formats"] if f != "app_open"]
+        for net in NETWORKS:
+            fmts = d["networks"].get(net)
+            if not isinstance(fmts, list):
+                raise ConfigError(f"networks.{net} must be a list of formats")
+            bad = [f for f in fmts if f not in FORMATS]
+            if bad:
+                raise ConfigError(f"networks.{net}: unknown {bad}; known: {', '.join(FORMATS)}")
+        if "app_open" in d["networks"]["metica"] and not d.get("metica_follows_applovin"):
+            raise ConfigError("networks.metica: Metica does not serve app open ads")
         for group in ("trial", "holdout"):
             if not str(d["test_user_ids"].get(group) or "").strip():
                 raise ConfigError(f"test_user_ids.{group} is empty")
@@ -193,15 +250,35 @@ class Config:
         return list((self.data.get("taps") or {}).get(action) or [])
 
     @property
+    def metica_follows_applovin(self) -> bool:
+        return bool(self.data.get("metica_follows_applovin"))
+
+    def formats_for(self, network: str) -> list[str]:
+        """The ad formats `network` shows in this game: only these are tested for it."""
+        nets = self.data["networks"]
+        if network == "metica" and self.metica_follows_applovin:
+            return [f for f in nets["applovin"] if f in METICA_FORMATS]
+        return list(nets[network])
+
+    def networks(self) -> dict:
+        return {"networks": {n: self.formats_for(n) for n in NETWORKS},
+                "metica_follows_applovin": self.metica_follows_applovin}
+
+    @property
     def formats(self) -> list[str]:
-        return list(self.data["formats"])
+        """Metica's formats (the Metica ads and Adjust checks)."""
+        return self.formats_for("metica")
 
     @property
     def admob_required(self) -> list[str]:
-        return list(self.data["admob"].get("required", []))
+        has = self.formats_for("admob")
+        need = {"banner_loaded": "banner", "appopen_showed": "app_open"}
+        return [k for k in self.data["admob"].get("required", []) if need.get(k) is None or need[k] in has]
 
     @property
     def applovin_required(self) -> list[str]:
+        if "banner" not in self.formats_for("applovin"):
+            return []
         return list(self.data["applovin"].get("required", []))
 
     @property

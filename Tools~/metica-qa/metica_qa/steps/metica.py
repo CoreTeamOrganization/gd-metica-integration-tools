@@ -19,7 +19,10 @@ def metica_session(ctx: Context, r: StepRun, label: str):
 
 def run(ctx: Context, r: StepRun) -> None:
     s = metica_session(ctx, r, "metica")
-    fmts = [f for f in ctx.cfg.formats if f in P.REVENUE_NAME]
+    fmts = [f for f in ctx.cfg.formats_for("metica") if f in P.REVENUE_NAME]
+    skipped = [f for f in P.REVENUE_NAME if f not in fmts]
+    if skipped:
+        r.note("Not tested (Metica does not show them in this game): " + ", ".join(skipped) + ".")
     goals = [Goal(f, P.METICA_REVENUE, where=revenue_of(P.REVENUE_NAME[f]), label=f) for f in fmts]
     if "interstitial" in fmts:
         goals.append(Goal("interstitial", P.METICA_IMPRESSION_INTERSTITIAL, label="impression"))

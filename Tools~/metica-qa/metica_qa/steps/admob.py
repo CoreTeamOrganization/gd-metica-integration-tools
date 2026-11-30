@@ -18,6 +18,9 @@ def run(ctx: Context, r: StepRun) -> None:
         if got:
             r.note(f"The game says: Using {got[0]} as main AdNetwork ({got[1]}) ({s.path.name}:{got[2].lineno}).")
         goals = []
+        missing = [f for f in ("banner", "app_open") if f not in cfg.formats_for("admob")]
+        if missing:
+            r.note("Not tested (AdMob does not show them in this game): " + ", ".join(missing) + ".")
         for key in cfg.admob_required:
             fmt = SHOW.get(key)
             goals.append(Goal(fmt or "banner", P.ADMOB[key], label=key))

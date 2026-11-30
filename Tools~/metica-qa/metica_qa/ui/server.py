@@ -25,7 +25,7 @@ from urllib.parse import unquote, urlparse
 
 from metica_qa import apkinfo, drive
 from metica_qa.adb import Adb, AdbError, find_adb, list_devices
-from metica_qa.config import Config, ConfigError
+from metica_qa.config import Config, ConfigError, parse_networks, save_networks
 from metica_qa.steps import STEPS
 
 HERE = Path(__file__).resolve().parent
@@ -100,13 +100,27 @@ class Ui:
                 self.phase, self.message = "error", str(e)
             self.say(f"error: {e}")
 
-    def start_run(self, steps: Optional[list[str]], camera: bool) -> None:
+    def networks(self, package: str = "") -> dict:
+        """Ad formats per network: the game's saved choice, or the defaults."""
+        pkg = package or self.info.get("package") or ""
+        cfg = config_for(pkg) if pkg else Config.load(None, {"package": "com.example.game"})
+        doc = cfg.networks()
+        doc["package"] = pkg
+        return doc
+
+    def start_run(self, steps: Optional[list[str]], camera: bool, networks: Optional[dict] = None) -> None:
         with self.lock:
             if self.phase != "confirm":
                 raise RuntimeError("Install the build first.")
             pkg, serial = self.info["package"], self.info["device"]
+        nets_arg = []
+        if networks:
+            doc = parse_networks(networks)
+            f = save_networks(GAMES / f"{pkg}.yaml", pkg, doc)     # remembered for this game's next run
+            self.say(f"Ad formats saved for {pkg}: {f.name}")
+            nets_arg = ["--networks", json.dumps(doc)]
         args = [sys.executable, "-m", "metica_qa", "run", *self.config_args(pkg), "--device", serial, "--no-install",
-                "--metica-on", "--out", str(self.out)]
+                "--metica-on", "--out", str(self.out), *nets_arg]
         if steps:
             args += ["--steps", ",".join(steps)]
         if not camera:
@@ -205,6 +219,13 @@ def make_handler(ui: Ui):
                 return self._json(ui.state())
             if path == "/api/devices":
                 return self._json(ui.devices())
+            if path == "/api/networks":
+                from urllib.parse import parse_qs
+                pkg = (parse_qs(urlparse(self.path).query).get("package") or [""])[0]
+                try:
+                    return self._json(ui.networks(pkg))
+                except ConfigError as e:
+                    return self._json({"error": str(e)}, 400)
             if path == "/frame":
                 f = ui.frame()
                 return self._file(f) if f else self._send(404, b"{}")
@@ -225,7 +246,7 @@ def make_handler(ui: Ui):
                 if path == "/api/install":
                     ui.install(str(body.get("drive") or "").strip(), str(body.get("device") or "").strip())
                 elif path == "/api/continue":
-                    ui.start_run(body.get("steps") or None, bool(body.get("camera", True)))
+                    ui.start_run(body.get("steps") or None, bool(body.get("camera", True)), body.get("networks") or None)
                 elif path == "/api/stop":
                     ui.stop()
                 elif path == "/api/reset":
