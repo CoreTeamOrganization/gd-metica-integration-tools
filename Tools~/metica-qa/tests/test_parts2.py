@@ -277,3 +277,33 @@ def test_apk_package_from_manifest(tmp_path):
     assert apkinfo.read(apk)["package"] == PKG
     with pytest.raises(apkinfo.ApkError):
         apkinfo.read(tmp_path / "missing.apk")
+
+
+def _apk(tmp_path, name, manifest_strings, *, metadata=b"", dex=b"", libs=False):
+    import zipfile
+    s = ["versionCode", "versionName", "package", "manifest", "2.3.5", "com.ig.gun.flip.battle", *manifest_strings]
+    ax = _axml(s, [(0, 0xFFFFFFFF, 0x10, 28), (1, 4, 0x03, 4), (2, 5, 0x03, 5)])
+    apk = tmp_path / name
+    with zipfile.ZipFile(apk, "w") as z:
+        z.writestr("AndroidManifest.xml", ax)
+        z.writestr("classes.dex", dex)
+        if metadata:
+            z.writestr("assets/bin/Data/Managed/Metadata/global-metadata.dat", metadata)
+        if libs:
+            z.writestr("lib/arm64-v8a/libil2cpp.so", b"\x7fELF")
+    return apk
+
+
+def test_scan_play_split_base_with_pairip(tmp_path):
+    from metica_qa import apkinfo
+    meta = b"Initializing GDMonetization v5.4.0[SDK] Session Count : [SDK] Using  as main AdNetwork revenue paid"
+    apk = _apk(tmp_path, "play.apk", ["requiredSplitTypes", "com.android.vending.derived.apk.id"],
+               metadata=meta, dex=b"..Lcom/pairip/licensecheck/LicenseClient;..")
+    s = apkinfo.scan(apk)
+    assert s["split_base"] and s["play_derived"] and s["pairip"] and s["gdsdk"] == "5.4.0"
+    assert s["literals"]["main"] and s["literals"]["remote_saved"] is False
+    errors, warnings = apkinfo.problems(s)
+    assert "base part of a Google Play install" in errors[0]
+    assert any("PairIP" in w for w in warnings) and any("'Remote Switch saved'" in w for w in warnings)
+    ok = apkinfo.scan(_apk(tmp_path, "ci.apk", [], metadata=meta + b"Remote Switch saved", libs=True))
+    assert not ok["split_base"] and not ok["pairip"] and apkinfo.problems(ok)[0] == []

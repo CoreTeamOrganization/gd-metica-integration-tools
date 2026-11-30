@@ -5,6 +5,13 @@ A small Unity project whose only job is to drive Unity's own **Android Logcat** 
 window, as a tester sees it: the device, the app's process, the search text typed in, and the
 proof rows selected. The camera never draws or imitates any part of the window.
 
+## In a Unity project you already have open
+
+Copy `Assets/Editor/LogcatCamera/` (with its `.meta` files) into that project's `Assets/Editor/`. It is editor-only
+(never in a build) and needs Android Logcat 1.4.5, 1.4.6 or 1.4.7 there; for example
+KZ_FCG_Wedding-Rush-Draw-Puzzle-Game has 1.4.5 on Unity 2022.3.62f2. Only one Unity editor can have the camera at a
+time (port 8686). Remove the folder when done if the project should not keep it.
+
 ## Set up (once per QA machine)
 
 1. Unity **2021.3 or newer** with **Android Build Support** (Unity Hub → Installs → Add modules).
@@ -31,11 +38,10 @@ proof rows selected. The camera never draws or imitates any part of the window.
 
 ## Android Logcat version
 
-Pinned to **1.4.7** in `Packages/manifest.json`, the version the reflection was written against
-(`LogcatReflection.VerifiedVersion`). Any other version stops every command with a message.
-Every type and member the camera reflects was checked by script against the 1.4.7 source, and also
-exists in 1.5.0 (Unity 6 only). To move to another version: change both places, open the project, run
-`camera-selftest`, look at the PNG.
+Works with **1.4.5, 1.4.6 and 1.4.7** (`LogcatReflection.VerifiedVersions`); this project pins 1.4.7. Every type
+and member the camera reflects was checked by script against each version's source (1.4.5 to 1.4.7 differ by one
+line the camera does not use), and also exists in 1.5.0 (Unity 6 only). Any other version stops every command with
+a message. To add one: check it the same way, add it to `VerifiedVersions`, run `camera-selftest`, look at the PNG.
 
 ## What it changes in the window
 

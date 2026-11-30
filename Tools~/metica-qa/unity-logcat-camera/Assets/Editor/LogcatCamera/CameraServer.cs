@@ -65,7 +65,7 @@ namespace GameDistrict.LogcatCamera
         public string[] changed = new string[0];
         // probe
         public string packageVersion = "";
-        public string verifiedVersion = LogcatReflection.VerifiedVersion;
+        public string verifiedVersion = string.Join(", ", LogcatReflection.VerifiedVersions);
         public string unityVersion = "";
         public string platform = "";
         public int editorPid;

@@ -201,3 +201,33 @@ def test_resolve_steps():
     assert resolve(None)[0] == "applovin" and resolve(None)[-1] == "adjust"
     with pytest.raises(ValueError):
         resolve(["fresh"])
+
+
+def test_run_refuses_play_split_base(make_cfg, tmp_path, monkeypatch):
+    from metica_qa import apkinfo
+    from metica_qa.runner import RunError
+    apk = tmp_path / "base.apk"
+    apk.write_bytes(b"PK")
+    monkeypatch.setattr(apkinfo, "scan", lambda p: {"package": "com.kkz.animal.skincare.games", "split_base": True,
+                                                     "pairip": True, "literals": None})
+    adb = FakeAdb()
+    with pytest.raises(RunError, match="base part of a Google Play install"):
+        _run(make_cfg(apk=str(apk)), adb, tmp_path / "out")
+    assert not [c for c in adb.calls if c[0] == "install"]
+
+
+def test_switch_adapts_to_build_without_saved_line(make_cfg, tmp_path, monkeypatch):
+    from metica_qa import apkinfo
+    apk = tmp_path / "ci.apk"
+    apk.write_bytes(b"PK")
+    lits = {k: True for k in apkinfo.LITERALS}
+    lits["remote_saved"] = False
+    monkeypatch.setattr(apkinfo, "scan", lambda p: {"package": "com.kkz.animal.skincare.games", "split_base": False,
+                                                     "pairip": False, "gdsdk": "5.4.0", "literals": lits})
+    adb = FakeAdb()
+    adb.remote_saved = True
+    code, state, out = _run(make_cfg(apk=str(apk)), adb, tmp_path / "out", steps=["switch", "adjust"])
+    sw = state.data["steps"]["switch"]
+    assert sw["status"] == "PASS", _dump(state)
+    assert any("never logs 'Remote Switch saved'" in n for n in sw["notes"])
+    assert ("install", str(apk)) in adb.calls

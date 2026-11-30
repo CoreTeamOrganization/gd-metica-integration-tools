@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import struct
 import zipfile
 from pathlib import Path
@@ -86,3 +87,63 @@ def read(apk: Path) -> dict:
     if not info.get("package"):
         raise ApkError(f"{apk}: no package name in the manifest")
     return info
+
+
+# The log lines the checks look for, as the game's C# code holds them (IL2CPP metadata or Mono assemblies).
+LITERALS = {
+    "session_count": "Session Count",
+    "main": "as main AdNetwork",
+    "remote_saved": "Remote Switch saved",
+    "revenue": "revenue paid",
+    "impression": "LogImpressionEvent",
+    "admob_init": "Successfully initialized",
+    "admob_banner": "Banner ad loaded",
+    "appopen": "Appopen Showed",
+    "banner_showing": "IS SHOWING",
+    "qa_hook": "[QA]",
+}
+_GDSDK = re.compile(rb"GDMonetization v([0-9]+(?:\.[0-9]+){1,3})")
+
+
+def scan(apk: Path) -> dict:
+    """What the tool needs to know before installing: can it run on its own, is it PairIP-protected, which log lines
+    can it print. Reads the APK only; nothing in it is run."""
+    info = read(apk)
+    with zipfile.ZipFile(apk) as z:
+        names = z.namelist()
+        man = z.read("AndroidManifest.xml")
+        meta = next((n for n in names if n.endswith("Metadata/global-metadata.dat")), None)
+        code8 = z.read(meta) if meta else b""
+        dlls = [n for n in names if n.startswith("assets/bin/Data/Managed/") and n.endswith(".dll")]
+        code16 = b"".join(z.read(n) for n in dlls) if not meta else b""
+        pairip_dex = any(b"Lcom/pairip/" in z.read(n) for n in names if n.endswith(".dex"))
+    u16 = lambda s: s.encode("utf-16-le")  # noqa: E731
+    native = any(n.startswith("lib/") and n.endswith(".so") for n in names)
+    split_base = not native and (u16("requiredSplitTypes") in man or u16("com.android.vending.splits") in man)
+    if code8 or code16:
+        lits = {k: (s.encode() in code8) or (u16(s) in code16) for k, s in LITERALS.items()}
+    else:
+        lits = None
+    m = _GDSDK.search(code8) or _GDSDK.search(code16.replace(b"\x00", b""))
+    return {**info, "native_libs": native, "split_base": split_base,
+            "play_derived": u16("com.android.vending.derived.apk.id") in man,
+            "pairip": pairip_dex or u16("com.pairip") in man,
+            "gdsdk": m.group(1).decode() if m else None, "literals": lits}
+
+
+def problems(s: dict) -> tuple[list[str], list[str]]:
+    """(errors that stop the run, warnings) for a scan."""
+    errors, warnings = [], []
+    if s.get("split_base"):
+        errors.append("This APK is the base part of a Google Play install: the game's native libraries are in split "
+                      "APKs it does not contain, so it cannot run on its own. Use the APK built from Unity or CI "
+                      "(one universal APK).")
+    if s.get("pairip"):
+        warnings.append("PairIP-protected build: it may refuse to run when not installed from Google Play, and the "
+                        "Adjust check cannot make its test copy. A build from Unity or CI without PairIP avoids both.")
+    lits = s.get("literals") or {}
+    missing = [LITERALS[k] for k, v in lits.items() if v is False and k != "qa_hook"]
+    if missing:
+        warnings.append("This build's code never prints: " + ", ".join(f"'{m}'" for m in missing) +
+                        ". Checks that need those lines say so instead of waiting for them.")
+    return errors, warnings

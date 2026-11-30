@@ -102,6 +102,11 @@ class Context:
         self.clock_offset = 0.0     # computer clock minus phone clock, s
         self.notes: list[tuple[float, str]] = []   # Game Probe notes (epoch, text), for the ad map
 
+    # -- what the build can print (from the APK scan; None = unknown, e.g. --no-install) --
+    def build_logs(self, key: str) -> Optional[bool]:
+        lits = ((self.state.data.get("meta") or {}).get("build") or {}).get("literals")
+        return None if not lits else lits.get(key)
+
     # -- time --
     def set_clock(self, tz_offset: str, clock_offset: float) -> None:
         m = re.fullmatch(r"([+-])(\d\d)(\d\d)", (tz_offset or "").strip())

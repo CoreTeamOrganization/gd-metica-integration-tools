@@ -131,6 +131,26 @@ def cmd_ui(args) -> int:
     return 0
 
 
+def cmd_scan(args) -> int:
+    from metica_qa import apkinfo
+    try:
+        s = apkinfo.scan(Path(args.apk))
+    except (apkinfo.ApkError, OSError) as e:
+        say(f"error: {e}")
+        return 2
+    say(f"{s['package']} {s.get('version_name')} ({s.get('version_code')}), GD SDK {s.get('gdsdk') or '?'}")
+    say(f"  runs on its own: {'no (base of a Play split install)' if s['split_base'] else 'yes'}"
+        f"  ·  PairIP: {'yes' if s['pairip'] else 'no'}")
+    for k, v in (s.get("literals") or {}).items():
+        say(f"  {'yes' if v else 'NO '}  {apkinfo.LITERALS[k]}")
+    errors, warnings = apkinfo.problems(s)
+    for e in errors:
+        say(f"error: {e}")
+    for w in warnings:
+        say(f"warning: {w}")
+    return 1 if errors else 0
+
+
 def cmd_check(args) -> int:
     from metica_qa.checks import check_file
     path = Path(args.logfile)
@@ -206,6 +226,10 @@ def main(argv=None) -> int:
     cs.add_argument("--camera", default=DEFAULT_URL, help=f"Logcat Camera URL (default {DEFAULT_URL})")
     cs.add_argument("--out", default=".", help="folder for the PNG (default: here)")
     cs.set_defaults(fn=cmd_camera_selftest, apk=None, driver=None)
+
+    sc = sub.add_parser("scan", help="what an APK can do before it is installed (runs nothing in it)")
+    sc.add_argument("apk")
+    sc.set_defaults(fn=cmd_scan)
 
     c = sub.add_parser("check", help="run every log check on a saved raw logcat file")
     c.add_argument("logfile")

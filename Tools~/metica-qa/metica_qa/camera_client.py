@@ -137,5 +137,5 @@ def check_ready(info: dict, verified: Optional[str] = None) -> None:
     if info.get("missing"):
         raise CameraError("Logcat Camera: Android Logcat lacks " + ", ".join(info["missing"]))
     want = verified or info.get("verifiedVersion")
-    if want and info.get("packageVersion") != want:
+    if want and info.get("packageVersion") not in [v.strip() for v in str(want).split(",")]:
         raise CameraError(f"Logcat Camera: Android Logcat is {info.get('packageVersion')}, verified only for {want}")

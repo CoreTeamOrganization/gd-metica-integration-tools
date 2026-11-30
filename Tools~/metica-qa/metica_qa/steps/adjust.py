@@ -19,6 +19,9 @@ PENDING_REQUESTS = "pending: pick the request view (GD Analytics Validator Event
 
 
 def run(ctx: Context, r: StepRun) -> None:
+    if ((ctx.state.data["meta"].get("build") or {}).get("pairip")):
+        raise StepError("PairIP-protected build: gd-analytics-autopilot cannot make its test copy, so the Adjust "
+                        "requests cannot be read. Use a build from Unity or CI without PairIP.")
     t = ctx.traffic_for()
     ctx.end_session()
     t.check()

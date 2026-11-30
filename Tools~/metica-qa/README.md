@@ -64,7 +64,10 @@ Lives in `Tools~/` so Unity ignores it. Workflow page: https://claude.ai/artifac
    then `metica-qa dashboard-login --package <package>` once. Without it the dashboard screenshots are skipped.
 8. **Phone:** USB debugging allowed, unlocked, signed in to Google Play. **Build:** Metica on in Remote Config; for
    AppLovin interstitial/rewarded revenue lines (ad map), AppLovin MAX verbose logging on.
-9. **Drive link** shared as "Anyone with the link".
+9. **Drive link** shared as "Anyone with the link", to a **universal APK built from Unity or CI**: not an APK pulled
+   from a Google Play install (its native libraries are in split APKs it lacks) and without PairIP (it refuses to
+   run when not installed from Play, and the Adjust test copy cannot be made). `metica-qa scan <apk>` tells you,
+   and a run refuses such an APK before installing it.
 
 ## Run
 
@@ -74,6 +77,7 @@ venv/bin/metica-qa run --package com.kkz.animal.skincare.games --drive "https://
 venv/bin/metica-qa run --package <package> --no-install --metica-on --steps switch,metica   # build already on the phone
 venv/bin/metica-qa run --package <package> --resume      # continue the last run; passed checks are skipped
 venv/bin/metica-qa camera-selftest --package <package> --search "as main"
+venv/bin/metica-qa scan build.apk                        # can it run on its own, PairIP, which log lines it can print
 venv/bin/metica-qa check qa-runs/…/logcat_03_switch.txt --pid 4321
 ```
 

@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from metica_qa import checks, drive
+from metica_qa import apkinfo, checks, drive
 from metica_qa.adb import Adb, AdbError, find_adb, list_devices
 from metica_qa.camera_client import CameraError
 from metica_qa.cleanup import Cleanup
@@ -162,6 +162,19 @@ def run(cfg: Config, *, serial: Optional[str] = None, steps: Optional[list[str]]
             apk = str(drive.fetch(cfg.data["drive"], Path(out) / "downloads", say))
         except drive.DriveError as e:
             raise RunError(str(e)) from e
+    build = None
+    if apk and install and not resume:
+        try:
+            build = apkinfo.scan(Path(apk))
+        except (apkinfo.ApkError, OSError) as e:
+            raise RunError(str(e)) from e
+        errors, warnings = apkinfo.problems(build)
+        if errors:
+            raise RunError(" ".join(errors))
+        for w in warnings:
+            say(f"  warning: {w}")
+        if build["package"] != cfg.package:
+            raise RunError(f"The APK is {build['package']}, the config is for {cfg.package}.")
     try:
         unity_adb = camera.probe().get("adbPath", "") if camera is not None else ""
         adb = adb or make_adb(cfg, serial, unity_adb, say)
@@ -195,7 +208,8 @@ def run(cfg: Config, *, serial: Optional[str] = None, steps: Optional[list[str]]
             raise RunError(f"{cfg.package} is not installed on the device; pass --apk or --drive.")
         name, code = adb.app_version()
         meta = {"package": cfg.package, "name": cfg.name, "app_version": name, "version_code": code,
-                "apk": apk, "drive": cfg.data.get("drive"), "config": str(cfg.path) if cfg.path else None,
+                "apk": apk, "drive": cfg.data.get("drive"), "build": build,
+                "config": str(cfg.path) if cfg.path else None,
                 "driver": cfg.driver,
                 "device": adb.device_info(), "started": time.time(), "steps": keys}
         state = RunState.create(out, cfg.package, name, meta)

@@ -9,14 +9,16 @@ namespace GameDistrict.LogcatCamera
     /// Every member of com.unity.mobile.android-logcat the camera uses, found by name once.
     ///
     /// <para>The package keeps its window internal, so there is no public API to drive it. The camera
-    /// is built and checked against one version (<see cref="VerifiedVersion"/>). Any other version,
+    /// is checked against the versions in <see cref="VerifiedVersions"/> (every member it uses was compared
+    /// with each version's source; 1.4.5 to 1.4.7 differ by one line it does not use). Any other version,
     /// or any member not found, stops every command with the list of what is missing: the camera
     /// never draws or imitates the window itself.</para>
     /// </summary>
     internal static class LogcatReflection
     {
         public const string PackageName = "com.unity.mobile.android-logcat";
-        public const string VerifiedVersion = "1.4.7";
+        public const string VerifiedVersion = "1.4.7";   // what unity-logcat-camera's manifest pins
+        public static readonly string[] VerifiedVersions = { "1.4.5", "1.4.6", "1.4.7" };
         const string AssemblyName = "Unity.Mobile.AndroidLogcat.Editor";
         const string Ns = "Unity.Android.Logcat.";
         const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
@@ -69,7 +71,7 @@ namespace GameDistrict.LogcatCamera
 
         public static bool VersionOk
         {
-            get { Bind(); return InstalledVersion == VerifiedVersion; }
+            get { Bind(); return VerifiedVersions.Contains(InstalledVersion); }
         }
 
         /// <summary>Throws with what is wrong, unless the package is the verified version and every member was found.</summary>
@@ -79,9 +81,9 @@ namespace GameDistrict.LogcatCamera
             if (s_Assembly == null)
                 throw new CameraException($"The {PackageName} package is not installed in this project. " +
                                           $"Packages/manifest.json must have \"{PackageName}\": \"{VerifiedVersion}\".");
-            if (InstalledVersion != VerifiedVersion)
+            if (!VerifiedVersions.Contains(InstalledVersion))
                 throw new CameraException($"Android Logcat is {InstalledVersion}; the Logcat Camera is verified only against " +
-                                          $"{VerifiedVersion}. Pin \"{PackageName}\": \"{VerifiedVersion}\" in Packages/manifest.json.");
+                                          $"{string.Join(", ", VerifiedVersions)}. Pin \"{PackageName}\": \"{VerifiedVersion}\" in Packages/manifest.json.");
             if (s_Missing.Count > 0)
                 throw new CameraException($"Android Logcat {InstalledVersion} does not have what the camera needs (" +
                                           string.Join(", ", s_Missing) + "). The camera stops rather than guess.");
