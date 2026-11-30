@@ -3,6 +3,7 @@ write summary.md, and put the phone back however the run ends."""
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -61,6 +62,21 @@ def adb_path(cfg: Config, unity_adb: str = "", say: Callable[[str], None] = prin
 def make_adb(cfg: Config, serial: Optional[str], unity_adb: str = "", say: Callable[[str], None] = print) -> Adb:
     path = adb_path(cfg, unity_adb, say)
     return Adb(path, pick_serial(path, serial), cfg.package, cfg.data.get("validator_path"))
+
+
+def keep_computer_awake(on: bool) -> bool:
+    """Windows: keep the display on (so the idle lock does not come) while the run lasts. True when set.
+
+    SetThreadExecutionState holds for the calling thread, the runner's, until it is reset or the thread ends."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
+        flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED if on else 0)
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(flags))  # type: ignore[attr-defined]
+    except (OSError, AttributeError):
+        return False
 
 
 def start_camera(camera, adb: Adb, say: Callable[[str], None]) -> dict:
@@ -247,6 +263,9 @@ def run(cfg: Config, *, serial: Optional[str] = None, steps: Optional[list[str]]
             cleanup.add(f"reset {cfg.test_user_prop}", lambda: adb.setprop(cfg.test_user_prop, ""))
             stay = adb.stay_on()
             cleanup.add("screen-on setting put back", lambda: adb.restore_stay_on(stay))
+            if camera is not None and keep_computer_awake(True):
+                # the screenshots read Unity's window off the screen: a locked or sleeping PC gives none
+                cleanup.add("this computer may sleep again", lambda: keep_computer_awake(False))
             cleanup.add("blocking proxy stopped, phone proxy put back", lambda: ctx.proxy and ctx.proxy.stop())
             cleanup.add("traffic reader stopped, phone proxy put back", lambda: ctx.traffic and ctx.traffic.stop())
             if player is not None:
