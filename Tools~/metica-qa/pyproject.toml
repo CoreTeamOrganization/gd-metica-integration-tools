@@ -7,16 +7,20 @@ name = "metica-qa"
 version = "0.1.0"
 description = "One-command Metica integration QA for GD SDK games: adb, raw logcat, pass/fail, evidence."
 requires-python = ">=3.10"
-dependencies = ["PyYAML>=6"]
+dependencies = ["PyYAML>=6", "mitmproxy>=12"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+dashboard = ["playwright>=1.40"]
 
 [project.scripts]
 metica-qa = "metica_qa.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["metica_qa*"]
+
+[tool.setuptools.package-data]
+metica_qa = ["probe/*.mjs", "probe/*.md", "ui/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

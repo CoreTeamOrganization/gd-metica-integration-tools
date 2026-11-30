@@ -1,7 +1,7 @@
-"""5. Metica ads, while Metica is main.
-Logcat searches: revenue (every format), interstitial (LogImpressionEvent)."""
+"""Metica ads, in the launch where Metica is main. Searches: revenue (every format), interstitial (LogImpressionEvent)."""
 
 from metica_qa import patterns as P
+from metica_qa.player import Goal
 from metica_qa.steps.base import Context, StepRun
 
 
@@ -9,24 +9,30 @@ def revenue_of(name: str):
     return lambda m: m.group(1) == name
 
 
+def metica_session(ctx: Context, r: StepRun, label: str):
+    s = ctx.session
+    if s is not None and s.main == "Metica" and not s.died():
+        return s
+    return ctx.launch_metica(r, label)
+
+
 def run(ctx: Context, r: StepRun) -> None:
-    s = ctx.ensure_main(r, "Metica")
+    s = metica_session(ctx, r, "metica")
+    fmts = [f for f in ctx.cfg.formats if f in P.REVENUE_NAME]
+    goals = [Goal(f, P.METICA_REVENUE, where=revenue_of(P.REVENUE_NAME[f]), label=f) for f in fmts]
+    if "interstitial" in fmts:
+        goals.append(Goal("interstitial", P.METICA_IMPRESSION_INTERSTITIAL, label="impression"))
+    ctx.play_until(r, "metica", goals)
     proof = []
-    for fmt in ctx.cfg.formats:
-        if fmt not in P.REVENUE_NAME:
+    for g in goals:
+        if g.label == "impression":
             continue
-        name = P.REVENUE_NAME[fmt]
-        where = revenue_of(name)
-        ctx.ad_problem = ""
-        # banners show by themselves; give one the ad timeout before asking for it
-        found = s.wait_for(P.METICA_REVENUE, ctx.cfg.timeout("ad") if fmt == "banner" else 0, where=where)
-        if not found:
-            found = ctx.show_ad(r, fmt, P.METICA_REVENUE, where)
-        label = f"[Metica] {name} revenue paid - AdUnit: …, Revenue: …, Network: …"
-        if ctx.record(r, P.METICA_REVENUE, found, s, ctx.cfg.timeout("ad"), label=label,
-                      missing=ctx.ad_problem):
-            proof += ctx.lines(found[:1])
+        label = f"[Metica] {P.REVENUE_NAME[g.fmt]} revenue paid - AdUnit: …, Revenue: …, Network: …"
+        if ctx.record(r, g.pattern, g.found, s, ctx.cfg.minutes("metica") * 60, label=label, missing=g.problem):
+            proof += ctx.lines(g.found[:1])
     ctx.shoot(r, "metica_revenue", P.FILTERS["revenue"], proof)
-    if "interstitial" in ctx.cfg.formats:
-        imp = ctx.expect(r, P.METICA_IMPRESSION_INTERSTITIAL, ctx.cfg.timeout("impression"))
-        ctx.shoot(r, "metica_interstitial", P.FILTERS["interstitial"], ctx.lines(imp[:1]))
+    imp = [g for g in goals if g.label == "impression"]
+    if imp:
+        g = imp[0]
+        ctx.record(r, g.pattern, g.found, s, ctx.cfg.minutes("metica") * 60)
+        ctx.shoot(r, "metica_interstitial", P.FILTERS["interstitial"], ctx.lines(g.found[:1]))

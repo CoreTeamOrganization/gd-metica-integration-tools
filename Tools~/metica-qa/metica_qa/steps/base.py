@@ -3,7 +3,9 @@ current log session, how ads are shown, waiting for log lines)."""
 
 from __future__ import annotations
 
+import re
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from metica_qa import patterns as P
@@ -12,9 +14,11 @@ from metica_qa.checks import ref
 from metica_qa.config import FULLSCREEN, Config
 from metica_qa.driver import LABEL, Driver
 from metica_qa.logcat import Found, LogLine, LogSession, Where
+from metica_qa.player import Goal
 from metica_qa.state import NO_CAMERA, RunState
 
 FOLLOW_WAIT = 20.0   # s for a launched app's process to appear, so the Logcat window can select it
+LATE_LINES = 5.0     # s to wait for log lines after Game Probe stops
 
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 
@@ -42,12 +46,23 @@ class StepRun:
         self.started = time.time()
         self.ended = 0.0
 
+    on_change: Optional[Callable] = None   # the runner saves progress for the web UI
+
     def add(self, label: str, ok: bool, detail: str = "", refs: Optional[list] = None) -> bool:
         self.checks.append({"label": label, "ok": bool(ok), "detail": detail, "refs": list(refs or [])})
+        self._changed()
         return bool(ok)
 
     def note(self, text: str) -> None:
         self.notes.append(text)
+        self._changed()
+
+    def _changed(self) -> None:
+        if self.on_change is not None:
+            try:
+                self.on_change(self)
+            except Exception:  # noqa: BLE001 — progress for the UI must never stop a check
+                pass
 
     def skip(self, why: str) -> None:
         self.skipped = why
@@ -71,15 +86,45 @@ class StepRun:
 
 class Context:
     def __init__(self, adb, cfg: Config, driver: Driver, state: RunState, say: Callable[[str], None] = print,
-                 camera=None):
+                 camera=None, player=None, proxy=None, traffic=None):
         self.adb = adb
         self.cfg = cfg
         self.driver = driver
         self.state = state
         self.say = say
         self.camera = camera        # camera_client.Camera, or None for --no-camera
+        self.player = player        # player.ProbePlayer (Game Probe), or None: the driver shows each ad
+        self.proxy = proxy          # proxy.Proxy, started on first use (AppLovin ads, AdMob ads)
+        self.traffic = traffic      # traffic.Traffic (Adjust revenue callbacks)
         self.session: Optional[LogSession] = None
         self.ad_problem = ""        # why the last show_ad() got nothing
+        self.tz = timezone.utc      # the phone's time zone: logcat times are phone-local
+        self.clock_offset = 0.0     # computer clock minus phone clock, s
+        self.notes: list[tuple[float, str]] = []   # Game Probe notes (epoch, text), for the ad map
+
+    # -- time --
+    def set_clock(self, tz_offset: str, clock_offset: float) -> None:
+        m = re.fullmatch(r"([+-])(\d\d)(\d\d)", (tz_offset or "").strip())
+        if m:
+            sign = 1 if m.group(1) == "+" else -1
+            self.tz = timezone(sign * timedelta(hours=int(m.group(2)), minutes=int(m.group(3))))
+        self.clock_offset = float(clock_offset or 0)
+
+    def phone_epoch(self, ln: LogLine) -> Optional[float]:
+        """The line's time on the phone clock, as epoch seconds (logcat threadtime has no year or zone)."""
+        try:
+            year = datetime.now(self.tz).year
+            t = datetime.strptime(f"{year}-{ln.date} {ln.time}", "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=self.tz)
+        except ValueError:
+            return None
+        if t.timestamp() - time.time() > 86400 * 30:   # a December line read in January
+            t = t.replace(year=year - 1)
+        return t.timestamp()
+
+    def epoch(self, ln: LogLine) -> Optional[float]:
+        """The line's time on this computer's clock."""
+        e = self.phone_epoch(ln)
+        return None if e is None else e + self.clock_offset
 
     # -- sessions --
     def new_session(self, label: str, clear: bool = False) -> LogSession:
@@ -138,7 +183,7 @@ class Context:
             return None
         ln, m = found[0]
         s.main = m.group(1)
-        return m.group(1), m.group(2), ln
+        return m.group(1), m.group(2) or "no pref in the line", ln
 
     def ensure_main(self, r: StepRun, network: str) -> LogSession:
         """A session whose app runs `network` as main: the current one, or a new launch."""
@@ -282,3 +327,134 @@ class Context:
                 self.say(f"  no {LABEL[fmt]} ad (attempt {i}/{attempts}, no fill?): trying again")
         self.ad_problem = f"no {LABEL[fmt]} ad after {attempts} attempt(s) of {t:.0f} s each"
         return []
+
+    # -- Metica as main, with the retry rule --
+    def launch_metica(self, r: StepRun, label: str, clear: bool = False) -> LogSession:
+        """Launch until the game says Metica is main, up to `switch_attempts` launches.
+
+        The retry rule: if a launch starts on AppLovin (ads started before the Metica remote value arrived), kill
+        the game and launch again. Each attempt is its own raw log file and a note on the step.
+        """
+        attempts = int(self.cfg.data.get("switch_attempts") or 3)
+        s = None
+        for i in range(1, attempts + 1):
+            s = self.new_session(label if i == 1 else f"{label}_attempt{i}", clear=clear and i == 1)
+            got = self.wait_main(s, self.cfg.timeout("fresh" if clear and i == 1 else "relaunch"))
+            if got and got[0] == "Metica":
+                if i > 1:
+                    r.note(f"Metica was main on attempt {i} ({s.path.name}:{got[2].lineno}).")
+                return s
+            said = f"{got[0]} is main ({s.path.name}:{got[2].lineno})" if got else \
+                self.why_missing(s, P.MAIN_ANY, self.cfg.timeout("relaunch"))
+            r.note(f"Attempt {i}: {said}. Game killed and launched again.")
+        raise StepError(f"Metica never became main in {attempts} launches. Is Metica on in Firebase Remote Config, "
+                        "and did the game fetch it?")
+
+    # -- playing until the log has what the check needs --
+    def missing(self, goals: list[Goal]) -> list[Goal]:
+        s = self.session
+        out = []
+        for g in goals:
+            g.found = s.find(g.pattern, where=g.where)
+            if len(g.found) < g.count:
+                out.append(g)
+        return out
+
+    def play_until(self, r: StepRun, key: str, goals: list[Goal]) -> None:
+        """Play until every goal has its count of log lines, or the step's minutes are up.
+
+        Game Probe plays when it is the player (it is told the ads to show and the ad map); otherwise the driver
+        asks for each missing ad in turn (QA hook, taps or the tester), with no-fill retries.
+        """
+        if not self.missing(goals):
+            return
+        minutes = self.cfg.minutes(key)
+        if self.player is not None:
+            from metica_qa import admap
+            todo = self.missing(goals)
+            self.player.start(key, todo, admap.prompt_block(admap.recall(self.cfg.package)), minutes)
+            deadline = Deadline(minutes * 60)
+            restarted = False
+            try:
+                while self.missing(goals) and deadline.left() > 0:
+                    if not self.player.running():
+                        err = self.player.error()
+                        if err:
+                            raise StepError(f"Game Probe stopped: {err}")
+                        if restarted or deadline.left() < 60:
+                            break
+                        # Claude ended its run with time left: carry on once, like Game Probe does
+                        restarted = True
+                        r.note("Game Probe ended early; it carried on once.")
+                        self.player.start(key, self.missing(goals), "", deadline.left() / 60)
+                    time.sleep(1.0)
+            finally:
+                self.player.stop()
+                self.collect_notes()
+            # an ad's revenue line can land just after the play ended
+            grace = Deadline(LATE_LINES)
+            while self.missing(goals) and grace.left() > 0:
+                time.sleep(0.2)
+            for g in self.missing(goals):
+                g.problem = f"not shown within {minutes:g} min of Game Probe play ({len(g.found)} of {g.count})"
+            return
+        for g in self.missing(goals):
+            while len(g.found) < g.count:
+                if not self.show_ad(r, g.fmt, g.pattern, g.where):
+                    g.problem = self.ad_problem
+                    break
+                g.found = self.session.find(g.pattern, where=g.where)
+
+    def collect_notes(self) -> None:
+        if self.player is None:
+            return
+        start = self.player.started_at()
+        for a in self.player.actions():
+            if a.get("cmd") == "note" and a.get("text"):
+                self.notes.append((start + float(a.get("t") or 0), str(a["text"])[:200]))
+
+    # -- the blocking proxy (AppLovin ads, AdMob ads) --
+    def route_proxy(self):
+        if self.proxy is None:
+            from metica_qa.proxy import Proxy
+            self.proxy = Proxy(int(self.cfg.data.get("proxy_port") or 9090), self.say, self.cfg.opt("proxycatcher_path"))
+        self.proxy.start()
+        self.proxy.route(self.adb)
+        return self.proxy
+
+    def unroute_proxy(self) -> None:
+        if self.proxy is not None:
+            try:
+                self.proxy.block([])
+            finally:
+                self.proxy.unroute()
+
+    # -- the traffic capture (Adjust revenue callbacks) --
+    def traffic_for(self):
+        if self.traffic is None:
+            from metica_qa.traffic import Traffic
+            self.traffic = Traffic(self.cfg, self.adb, self.state.folder, self.say)
+        return self.traffic
+
+    # -- the Metica dashboard card (test IDs) --
+    dash = None
+    dash_reason = "dashboard not set up"
+
+    def dashboard(self, r: StepRun, group: str) -> None:
+        from metica_qa.dashboard import TITLE, DashboardError
+        name = f"{group}_dashboard"
+        if self.dash is None:
+            self.state.shot(r.key, name, session_file=None, filter=None, proof=[], kind="dashboard",
+                            status=f"skipped: {self.dash_reason}")
+            return
+        entry = self.state.shot(r.key, name, session_file=None, filter=None, proof=[], kind="dashboard")
+        try:
+            res = self.dash.capture(group, self.state.folder / entry["file"])
+        except DashboardError as e:
+            entry["status"] = f"failed: {e}"
+            r.add(f"Screenshot {entry['file']} (Metica dashboard)", False, str(e))
+            return
+        entry["status"] = "ok"
+        entry["capture"] = res
+        r.add(f'Dashboard: "{TITLE[group]} passed"', res["passed"], res["text"][:120])
+        r.add('Dashboard: "5 / 5 impressions"', res["impressions_ok"], res.get("impressions") or "not on the card")

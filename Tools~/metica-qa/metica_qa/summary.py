@@ -59,7 +59,7 @@ def render(data: dict) -> str:
     word, passed, counted, skipped = overall(data)
     out = [f"# Metica QA: {m.get('name') or m.get('package')}", ""]
     tail = f", {skipped} skipped" if skipped else ""
-    out += [f"**Result: {word}** ({passed} of {counted} steps passed{tail})", ""]
+    out += [f"**Result: {word}** ({passed} of {counted} checks passed{tail})", ""]
     if data.get("aborted"):
         out += [f"Run stopped early: {data['aborted']}", ""]
 
@@ -83,6 +83,7 @@ def render(data: dict) -> str:
         ("GDMonetization", ver.get("gdmonetization") or "not in the log"),
         ("Metica SDK", ver.get("metica") or "not in the log"),
         ("Device time zone", dev.get("tz_offset") or "?"),
+        ("Played by", m.get("player") or "?"),
         ("Ads shown by", how),
         ("Logcat Camera", _camera(m.get("camera"))),
         ("Started", _time(m.get("started"))),
@@ -92,13 +93,13 @@ def render(data: dict) -> str:
 
     steps = data.get("steps", {})
     ordered = [steps[k] for k in KEYS if k in steps]
-    out += ["## Steps", "", "| # | Step | Result | Time |", "|---|---|---|---|"]
-    for i, s in enumerate(ordered, 1):
-        out.append(f"| {i} | {s['title']} | {s['status']} | {_took(s)} |")
+    out += ["## Checks", "", "| Check | Result | Time |", "|---|---|---|"]
+    for s in ordered:
+        out.append(f"| {s['title']} | {s['status']} | {_took(s)} |")
     out.append("")
 
-    for i, s in enumerate(ordered, 1):
-        out += [f"### {i}. {s['title']}: {s['status']}", ""]
+    for s in ordered:
+        out += [f"### {s['title']}: {s['status']}", ""]
         if s.get("skipped"):
             out.append(f"- Skipped: {s['skipped']}")
         if s.get("error"):
@@ -126,10 +127,23 @@ def render(data: dict) -> str:
         out.append(f"- {f['level']} {f['tag']}: {code(f['msg'])}{times} ({f['ref']['file']}:{f['ref']['line']})")
     out.append("")
 
+    ads = data.get("admap") or []
+    if ads:
+        out += ["## Ad map (from AppLovin ads, given to Game Probe in later checks)", "",
+                "| Ad | Placement | Seen | Trigger |", "|---|---|---|---|"]
+        out += [f"| {a['type']} | {a.get('placement') or ''} | {a.get('count', 0)} | {a.get('trigger') or ''} |" for a in ads]
+        out.append("")
+    adj = data.get("adjust")
+    if adj:
+        out += ["## Adjust revenue callbacks", "",
+                f"{adj['matched']} of {adj['pairs']} Metica revenue lines have an accepted Adjust ad_revenue request; "
+                f"{adj['unmatched_adjust']} Adjust request(s) without a Metica line. Pairs: adjust_matches.json; "
+                "every request and response: adjust_wire.jsonl.", ""]
+
     shots = data.get("shots", [])
     out += ["## Screenshots", ""]
     if shots:
-        out += ["| File | Step | Logcat filter | Status |", "|---|---|---|---|"]
+        out += ["| File | Check | Logcat search | Status |", "|---|---|---|---|"]
         for sh in shots:
             filt = f"`{sh['filter']}`" if sh.get("filter") else ""
             out.append(f"| {sh['file']} | {sh['step']} | {filt} | {sh['status']} |")

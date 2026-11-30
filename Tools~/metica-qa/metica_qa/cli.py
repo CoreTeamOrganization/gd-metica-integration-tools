@@ -1,8 +1,10 @@
 """metica-qa command line.
 
-    metica-qa run --config games/<package>.yaml --apk game.apk --device R58M… [--steps remote,admob] [--resume]
+    metica-qa run --package <package> --drive "<Google Drive link>" [--device R58M…] [--steps applovin,admob] [--resume]
     metica-qa camera-selftest --package <package> --device R58M… [--search "as main"]
     metica-qa check logcat.txt [--pid 1234]
+    metica-qa ui                                  the tool's page: Drive link, phone, Start
+    metica-qa dashboard-login --package <package>
     metica-qa devices
 """
 
@@ -34,8 +36,8 @@ def _config(args) -> Config:
         path = guess if guess.is_file() else None
     if path is None and not args.package:
         raise ConfigError("Give --config games/<package>.yaml (or --package <name>).")
-    overrides = {"apk": str(Path(args.apk).expanduser().resolve()) if args.apk else None,
-                 "driver": args.driver}
+    overrides = {"apk": str(Path(args.apk).expanduser().resolve()) if getattr(args, "apk", None) else None,
+                 "drive": getattr(args, "drive", None), "driver": getattr(args, "driver", None)}
     if path is None:
         overrides["package"] = args.package
     cfg = Config.load(path, overrides)
@@ -52,8 +54,14 @@ def cmd_run(args) -> int:
         if cfg.apk and not Path(cfg.apk).is_file() and not args.no_install and not args.resume:
             raise ConfigError(f"APK not found: {cfg.apk}")
         camera = None if args.no_camera else Camera(args.camera)
+        if args.metica_on or args.resume or args.no_install:
+            confirm = None
+        elif not sys.stdin.isatty():
+            raise ConfigError("Without a terminal, turn Metica on in Remote Config first and pass --metica-on.")
+        else:
+            confirm = lambda text: input(f">> {text} ")  # noqa: E731
         code, _ = run(cfg, serial=args.device, steps=steps, resume=args.resume, out=Path(args.out),
-                      install=not args.no_install, camera=camera, say=say)
+                      install=not args.no_install, camera=camera, confirm=confirm, say=say)
         return code
     except (ConfigError, ValueError, RunError, AdbError, CameraError) as e:
         say(f"error: {e}")
@@ -102,6 +110,25 @@ def cmd_camera_selftest(args) -> int:
     except (ConfigError, RunError, AdbError, CameraError) as e:
         say(f"error: {e}")
         return 2
+
+
+def cmd_dashboard_login(args) -> int:
+    from metica_qa.dashboard import DashboardError, login
+    try:
+        cfg = _config(args)
+        state = login(cfg, lambda: input(">> Log in to Metica in the browser that opened, open the Integration "
+                                         "testing page, then press Enter here. "))
+    except (ConfigError, DashboardError) as e:
+        say(f"error: {e}")
+        return 2
+    say(f"Saved the Metica login to {state} (keep it out of git).")
+    return 0
+
+
+def cmd_ui(args) -> int:
+    from metica_qa.ui.server import serve
+    serve(Path(args.out), args.port, None if args.no_camera else args.camera, args.adb, not args.no_browser)
+    return 0
 
 
 def cmd_check(args) -> int:
@@ -156,10 +183,12 @@ def main(argv=None) -> int:
     r = sub.add_parser("run", help="run the QA steps on a device")
     r.add_argument("--config", help="per-game YAML (games/<package>.yaml)")
     r.add_argument("--package", help="package name; finds games/<package>.yaml when --config is not given")
-    r.add_argument("--apk", help="APK to install first (overrides `apk:` in the config)")
+    r.add_argument("--apk", help="APK file to install first (overrides `apk:` in the config)")
+    r.add_argument("--drive", help="Google Drive link to the APK, shared as \"Anyone with the link\"")
+    r.add_argument("--metica-on", action="store_true",
+                   help="Metica is already on in Firebase Remote Config: do not ask")
     r.add_argument("--device", help="adb serial (default: the only device attached)")
-    r.add_argument("--steps", help=f"comma list from: {','.join(KEYS)} (default: all). "
-                                   "fresh runs first whenever admob, applovin or remote is picked")
+    r.add_argument("--steps", help=f"comma list from: {','.join(KEYS)} (default: all)")
     r.add_argument("--resume", nargs="?", const=True, default=None, metavar="RUN_DIR",
                    help="continue the latest run for this package (or RUN_DIR); passed steps are skipped")
     r.add_argument("--driver", choices=DRIVERS, help="how ads are shown (overrides the config)")
@@ -182,6 +211,20 @@ def main(argv=None) -> int:
     c.add_argument("logfile")
     c.add_argument("--pid", action="append", help="only lines from this process id (repeatable)")
     c.set_defaults(fn=cmd_check)
+
+    u = sub.add_parser("ui", help="the tool's page on http://localhost:3300")
+    u.add_argument("--out", default="qa-runs", help="output root (default: ./qa-runs)")
+    u.add_argument("--port", type=int, default=3300)
+    u.add_argument("--camera", default=DEFAULT_URL, help=f"Logcat Camera URL (default {DEFAULT_URL})")
+    u.add_argument("--no-camera", action="store_true")
+    u.add_argument("--adb", help="path to adb")
+    u.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    u.set_defaults(fn=cmd_ui)
+
+    dl = sub.add_parser("dashboard-login", help="log in to the Metica dashboard once; the login is saved")
+    dl.add_argument("--config", help="per-game YAML")
+    dl.add_argument("--package", help="package name (finds games/<package>.yaml)")
+    dl.set_defaults(fn=cmd_dashboard_login)
 
     d = sub.add_parser("devices", help="list attached devices")
     d.add_argument("--adb", help="path to adb")

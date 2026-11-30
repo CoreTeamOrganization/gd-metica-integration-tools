@@ -192,6 +192,19 @@ class Adb:
     def crashed(self) -> bool:
         return self.dl.crashed(self.path, self.serial, self.package)
 
+    def clock_offset(self) -> float:
+        """This computer's clock minus the phone's, in seconds."""
+        return float(self.dl.measure_clock_offset(self.path, self.serial))
+
+    def stay_on(self) -> str:
+        """Keep the screen on while plugged in (Game Probe needs it). Returns the old value, to put back."""
+        old = self.shell("settings", "get", "global", "stay_on_while_plugged_in")
+        self.shell("settings", "put", "global", "stay_on_while_plugged_in", "7")
+        return old
+
+    def restore_stay_on(self, old: str) -> None:
+        self.shell("settings", "put", "global", "stay_on_while_plugged_in", old if (old or "").isdigit() else "0")
+
     def resumed_activity(self) -> str:
         out = self.shell("dumpsys", "activity", "activities", timeout=20)
         m = _RESUMED.search(out)

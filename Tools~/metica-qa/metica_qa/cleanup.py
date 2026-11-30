@@ -50,7 +50,8 @@ class Cleanup:
     def __enter__(self) -> "Cleanup":
         atexit.register(self.run)
         if threading.current_thread() is threading.main_thread():
-            sigs = [signal.SIGINT, signal.SIGTERM] + ([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])
+            # SIGBREAK: Windows' Ctrl+Break, which the web UI sends to stop a run
+            sigs = [signal.SIGINT, signal.SIGTERM] + [getattr(signal, n) for n in ("SIGHUP", "SIGBREAK") if hasattr(signal, n)]
             for s in sigs:
                 try:
                     self._old[s] = signal.signal(s, self._on_signal)

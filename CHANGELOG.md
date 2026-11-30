@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- metica-qa, the full workflow: Drive link → install → "turn Metica on" → seven named checks (AppLovin ads, AdMob
+  ads, Metica remote switch, Metica ads, Trial test ID, Holdout test ID, Adjust revenue callbacks) → summary.
+  Game Probe plays (its act.js through a small launcher), told which ads to show; the AppLovin check saves an ad map
+  to the shared GD game memory for later checks. Remote Config and AppLovin are held back with proxycatcher's
+  refusing proxy over USB (no APK patch, Wi-Fi stays on). Adjust is checked from the real requests on
+  gd-analytics-autopilot's test copy. Metica dashboard cards via Playwright. `metica-qa ui`: the tool's page.
+  The main-network line is matched with or without the bracketed pref (seen on a real build).
 - metica-qa screenshots: new `Tools~/metica-qa/unity-logcat-camera/` Unity project (the Logcat Camera)
   drives Unity's Android Logcat window (pinned 1.4.7) by reflection over a localhost HTTP server:
   device, the app's process after every launch, search text, proof rows selected, then a screen

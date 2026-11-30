@@ -1,18 +1,22 @@
-"""Whole runs against the fake device."""
+"""Whole runs against the fake device, with fakes for the proxy, Game Probe and the traffic capture."""
 
 import json
 import threading
 
 import pytest
 
-from fake_device import FakeAdb
+from fake_device import FakeAdb, FakePlayer, FakeProxy, FakeTraffic
+from metica_qa import admap
 from metica_qa.runner import run
 from metica_qa.steps import resolve
 
 
-def _run(cfg, adb, tmp_path, **kw):
+def _run(cfg, adb, tmp_path, *, player="fake", traffic=None, **kw):
     out = []
-    code, state = run(cfg, adb=adb, out=tmp_path, say=out.append, **kw)
+    if player == "fake":
+        player = FakePlayer(adb)
+    code, state = run(cfg, adb=adb, out=tmp_path, say=out.append, player=player, proxy=FakeProxy(adb),
+                      traffic=traffic or FakeTraffic(adb), dashboard=None, **kw)
     return code, state, out
 
 
@@ -20,129 +24,180 @@ def _statuses(state):
     return {k: v["status"] for k, v in state.data["steps"].items()}
 
 
-def test_full_run_with_taps(make_cfg, tmp_path):
+def _dump(state):
+    return json.dumps(state.data["steps"], indent=1, default=str)
+
+
+def test_full_run_with_game_probe(make_cfg, tmp_path):
     adb = FakeAdb()
     code, state, out = _run(make_cfg(), adb, tmp_path)
-    assert _statuses(state) == {"fresh": "PASS", "admob": "PASS", "applovin": "PASS", "remote": "PASS",
-                                "metica": "PASS", "5x5": "PASS", "adjust": "SKIP"}, \
-        json.dumps(state.data["steps"], indent=1)
+    assert _statuses(state) == {"applovin": "PASS", "admob": "PASS", "switch": "PASS", "metica": "PASS",
+                                "trial": "PASS", "holdout": "PASS", "adjust": "PASS"}, _dump(state)
     assert code == 0
     folder = state.folder
-    assert folder.parent.name == "1.0.3" and folder.parent.parent.name == adb.package
     summary = (folder / "summary.md").read_text()
-    assert "**Result: PASS**" in summary
-    assert "| GDMonetization | 6.2.1 |" in summary and "| Metica SDK | 2.45.6 |" in summary
-    assert "SM-A515F" in summary and "13 (API 33)" in summary
-    assert "MISSING ADAPTERS" in summary
+    assert "**Result: PASS** (7 of 7 checks passed)" in summary
+    assert "| AppLovin ads | PASS |" in summary and "| Played by | Game Probe (Claude) |" in summary
+    assert "## Ad map" in summary and "booster_no_coin" in summary
+    assert "## Adjust revenue callbacks" in summary
     shots = [s["file"] for s in state.data["shots"]]
-    assert shots[:4] == ["01_admob.png", "02_applovin.png", "03_remote_switch_session1.png",
-                         "04_remote_switch_session2.png"]
-    assert "07_5x5_trial_revenue.png" in shots and "10_5x5_holdout_dashboard.png" in shots
-    # raw files hold every line, other apps included
-    first = (folder / "logcat_01_fresh.txt").read_text()
-    assert "  9999 " in first and "[SDK] Session Count : 1" in first
-    # test user ids set in order, then reset
+    assert shots[:3] == ["01_applovin_sdk.png", "02_applovin_showing.png", "03_admob.png"]
+    assert any(f.endswith("_adjust_requests.png") for f in shots)
+    # test IDs set in order, then reset; phone settings put back
     sets = [c[2] for c in adb.calls if c[0] == "setprop" and c[1] == "debug.metica.test_user_id"]
     assert sets[:3] == ["metica-force-test", "metica-force-holdout", ""]
     assert adb.props["debug.metica.test_user_id"] == ""
-    assert adb.props["debug.gdsdk.qa"] == ""
-    # 5x5: five of each, per group
-    five = state.data["steps"]["5x5"]["checks"]
-    counts = [c for c in five if "revenue paid" in c["label"]]
-    assert len(counts) == 4 and all(len(c["refs"]) >= 5 for c in counts)
-    assert ("launch_clean",) in adb.calls
-    assert "taps" in state.data["meta"]["driver_used"]
+    assert adb.settings["stay_on_while_plugged_in"] == "0"
+    assert adb.calls.count(("route",)) == 2 and adb.calls.count(("unroute",)) >= 2
+    # the AppLovin ads check held Remote Config back, then let it through; AdMob ads blocked AppLovin
+    assert (folder / "adjust_matches.json").is_file()
 
 
-def test_no_fill_is_retried(make_cfg, tmp_path):
+def test_applovin_check_and_ad_map(make_cfg, tmp_path):
+    adb = FakeAdb()
+    player = FakePlayer(adb)
+    code, state, _ = _run(make_cfg(), adb, tmp_path, player=player, steps=["applovin", "admob", "switch", "metica"])
+    assert _statuses(state)["applovin"] == "PASS", _dump(state)
+    ads = {(a["type"], a["placement"]) for a in state.data["admap"]}
+    assert ("interstitial", "level_end") in ads and ("rewarded", "booster_no_coin") in ads
+    mem = admap.recall(adb.package)
+    assert {a["k"] for a in mem} >= {"interstitial level_end", "rewarded booster_no_coin"}
+    assert all(a["trigger"] == "Interstitial after Level 1 complete" for a in state.data["admap"])
+    # later checks hand the ad map to Game Probe
+    later = [r for r in player.runs if r[0] == "metica"]
+    assert later and "placement level_end" in later[0][2]
+    # Remote Config was refused at first, the game started on AppLovin, then the switch was saved
+    notes = " ".join(state.data["steps"]["applovin"]["notes"])
+    assert "Firebase Remote Config was refused" in notes
+
+
+def test_admob_check_blocks_applovin(make_cfg, tmp_path):
+    adb = FakeAdb()
+    code, state, _ = _run(make_cfg(), adb, tmp_path, steps=["admob"])
+    assert _statuses(state)["admob"] == "PASS", _dump(state)
+    raw = next(state.folder.glob("logcat_*_admob.txt")).read_text()
+    assert "BANNER IS SHOWING" not in raw and "[Admob] Appopen Showed" in raw
+
+
+def test_metica_retry_rule(make_cfg, tmp_path):
+    adb = FakeAdb()
+    # data cleared: the first launch is on AppLovin, so the tool relaunches until Metica is main
+    adb.remote_saved = False
+    code, state, _ = _run(make_cfg(), adb, tmp_path, steps=["metica"])
+    st = state.data["steps"]["metica"]
+    assert st["status"] == "PASS", _dump(state)
+    assert any(n.startswith("Attempt 1: AppLovin is main") for n in st["notes"])
+
+
+def test_metica_never_main(make_cfg, tmp_path):
+    adb = FakeAdb(remote_config_metica=False)
+    code, state, _ = _run(make_cfg(), adb, tmp_path, steps=["switch"])
+    st = state.data["steps"]["switch"]
+    assert st["status"] == "FAIL" and "Metica never became main in 3 launches" in st["error"]
+    assert code == 1
+
+
+def test_lines_without_bracket_pref(make_cfg, tmp_path):
+    adb = FakeAdb(bracket_pref=False)
+    code, state, _ = _run(make_cfg(), adb, tmp_path, steps=["applovin", "admob", "switch", "metica"])
+    assert set(_statuses(state).values()) == {"PASS"}, _dump(state)
+
+
+def test_adjust_unmatched_and_refused(make_cfg, tmp_path):
+    adb = FakeAdb()
+    adb.remote_saved = True
+    code, state, _ = _run(make_cfg(), adb, tmp_path, steps=["adjust"], traffic=FakeTraffic(adb, drop={"mrec"}))
+    st = state.data["steps"]["adjust"]
+    assert st["status"] == "FAIL"
+    mrec = [c for c in st["checks"] if c["label"].startswith("MRec")][0]
+    assert not mrec["ok"] and "no Adjust ad_revenue" in mrec["detail"]
+    ok = [c for c in st["checks"] if c["label"].startswith("Interstitial")][0]
+    assert ok["ok"] and "answer 200" in ok["detail"]
+    doc = json.loads((state.folder / "adjust_matches.json").read_text())
+    assert len(doc["pairs"]) == 4 and sum(p["ok"] for p in doc["pairs"]) == 3
+
+    adb2 = FakeAdb()
+    code, state2, _ = _run(make_cfg(), adb2, tmp_path / "b", steps=["adjust"], traffic=FakeTraffic(adb2, status=400))
+    assert all(not c["ok"] for c in state2.data["steps"]["adjust"]["checks"] if "→ Adjust" in c["label"])
+
+
+def test_no_fill_retry_with_taps(make_cfg, tmp_path):
     adb = FakeAdb(no_fill={"interstitial": 2})
-    code, state, out = _run(make_cfg(), adb, tmp_path, steps=["remote", "metica"])
-    assert _statuses(state)["metica"] == "PASS"
+    adb.remote_saved = True
+    code, state, out = _run(make_cfg(), adb, tmp_path, player=None, steps=["metica"])
+    assert _statuses(state)["metica"] == "PASS", _dump(state)
     assert any("attempt 1/3" in line for line in out)
 
 
 def test_no_fill_gives_up(make_cfg, tmp_path):
     adb = FakeAdb(no_fill={"rewarded": 10})
-    code, state, _ = _run(make_cfg(), adb, tmp_path, steps=["remote", "metica"])
+    adb.remote_saved = True
+    code, state, _ = _run(make_cfg(), adb, tmp_path, player=None, steps=["metica"])
     met = state.data["steps"]["metica"]
-    assert met["status"] == "FAIL" and code == 1
     rew = [c for c in met["checks"] if "Rewarded" in c["label"]][0]
-    assert rew["detail"] == "no rewarded ad after 3 attempt(s) of 1 s each"
+    assert met["status"] == "FAIL" and rew["detail"] == "no rewarded ad after 3 attempt(s) of 1 s each"
 
 
-def test_remote_switch_missing(make_cfg, tmp_path):
-    adb = FakeAdb(remote_config_metica=False)
-    code, state, _ = _run(make_cfg(), adb, tmp_path, steps=["remote", "metica"])
-    st = state.data["steps"]
-    assert st["remote"]["status"] == "FAIL"
-    assert "not seen within" in st["remote"]["checks"][0]["detail"]
-    assert st["metica"]["status"] == "FAIL" and "run the remote step first" in st["metica"]["error"]
-    assert code == 1
-
-
-def test_resume_skips_passed_steps(make_cfg, tmp_path):
+def test_resume_skips_passed_checks(make_cfg, tmp_path):
     adb = FakeAdb()
-    _, first, _ = _run(make_cfg(), adb, tmp_path, steps=["admob"])
-    assert set(first.data["steps"]) == {"fresh", "admob"}
-    code, state, out = _run(make_cfg(), adb, tmp_path, steps=["admob", "remote", "metica"], resume=True)
+    _, first, _ = _run(make_cfg(), adb, tmp_path, steps=["applovin", "admob"])
+    code, state, out = _run(make_cfg(), adb, tmp_path, steps=["applovin", "admob", "switch"], resume=True)
     assert state.folder == first.folder
-    assert any("Fresh start: passed before, skipped" in line for line in out)
-    assert _statuses(state)["remote"] == "PASS" and _statuses(state)["metica"] == "PASS"
-    files = [s["file"] for s in state.data["sessions"]]
-    assert files[0] == "logcat_01_fresh.txt" and len(files) == len(set(files))
+    assert any("AppLovin ads: passed before, skipped" in line for line in out)
+    assert _statuses(state)["switch"] == "PASS"
 
 
 def test_interrupt_still_resets_device(make_cfg, tmp_path):
     adb = FakeAdb()
+    adb.remote_saved = True
 
-    def boom(x, y):
-        if adb.props.get("debug.metica.test_user_id") == "metica-force-test":
-            raise KeyboardInterrupt
-    adb.on_tap = boom
-    code, state, out = _run(make_cfg(), adb, tmp_path, steps=["remote", "5x5"])
+    class Boom(FakePlayer):
+        def start(self, *a, **kw):
+            if adb.props.get("debug.metica.test_user_id") == "metica-force-test":
+                raise KeyboardInterrupt
+            super().start(*a, **kw)
+    code, state, out = _run(make_cfg(), adb, tmp_path, player=Boom(adb), steps=["trial"])
     assert code == 130
     assert adb.props["debug.metica.test_user_id"] == ""
-    assert adb.props["debug.gdsdk.qa"] == ""
+    assert adb.settings["stay_on_while_plugged_in"] == "0"
     assert "**Result: INTERRUPTED**" in (state.folder / "summary.md").read_text()
+
+
+def test_metica_on_question(make_cfg, tmp_path):
+    asked = []
+    _run(make_cfg(), FakeAdb(), tmp_path, steps=["admob"], confirm=asked.append)
+    assert asked and "Turn Metica on in Firebase Remote Config" in asked[0]
 
 
 def test_qa_hook_driver(make_cfg, tmp_path):
     adb = FakeAdb(hook=True)
-    code, state, _ = _run(make_cfg(driver="hook", taps={}), adb, tmp_path, steps=["remote", "metica"])
-    assert _statuses(state)["metica"] == "PASS", json.dumps(state.data["steps"]["metica"], indent=1)
+    adb.remote_saved = True
+    code, state, _ = _run(make_cfg(driver="hook", taps={}), adb, tmp_path, player=None, steps=["metica"])
+    assert _statuses(state)["metica"] == "PASS", _dump(state)
     cmds = [c[1] for c in adb.calls if c[0] == "broadcast"]
-    assert "show_interstitial" in cmds and "ready_for_next_interstitial" in cmds
-    assert state.data["meta"]["driver_used"] == ["hook"]
-
-
-def test_hook_required_but_missing(make_cfg, tmp_path):
-    adb = FakeAdb(hook=False)
-    code, state, _ = _run(make_cfg(driver="hook", taps={}), adb, tmp_path, steps=["remote", "metica"])
-    assert "Hook ready" in state.data["steps"]["metica"]["error"]
+    assert "show_interstitial" in cmds
 
 
 def test_manual_driver(make_cfg, tmp_path):
     adb = FakeAdb()
+    adb.remote_saved = True
     out = []
 
     def tester(msg):
         out.append(msg)
-        # the "tester" reacts to the prompts like a person would
         for fmt in ("interstitial", "rewarded", "MREC"):
             if f"show one {fmt} ad" in msg:
                 threading.Timer(0.05, adb.show, [fmt.lower()]).start()
         if ">> Close" in msg:
             threading.Timer(0.05, adb.back).start()
 
-    code, state = run(make_cfg(driver="manual", taps={}), adb=adb, out=tmp_path, say=tester,
-                      steps=["remote", "metica"])
-    assert _statuses(state)["metica"] == "PASS", json.dumps(state.data["steps"]["metica"], indent=1)
-    assert any("Please show one interstitial ad" in m for m in out)
+    code, state = run(make_cfg(driver="manual", taps={}), adb=adb, out=tmp_path, say=tester, player=None,
+                      proxy=FakeProxy(adb), traffic=FakeTraffic(adb), dashboard=None, steps=["metica"])
+    assert _statuses(state)["metica"] == "PASS", _dump(state)
 
 
 def test_resolve_steps():
-    assert resolve(["remote", "admob"]) == ["fresh", "admob", "remote"]
-    assert resolve(["metica"]) == ["metica"]
-    assert resolve(None)[0] == "fresh"
+    assert resolve(["admob", "applovin"]) == ["applovin", "admob"]
+    assert resolve(None)[0] == "applovin" and resolve(None)[-1] == "adjust"
     with pytest.raises(ValueError):
-        resolve(["nope"])
+        resolve(["fresh"])

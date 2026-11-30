@@ -39,12 +39,14 @@ def _p(key: str, text: str, rx: str, tag: Optional[str] = MONETIZATION, flags: i
 
 # 1. Fresh start
 SESSION_COUNT_1 = _p("session_count_1", "[SDK] Session Count : 1", r"\[SDK\] Session Count\s*:\s*1\s*$")
-MAIN_ANY = _p("main_any", "[SDK] Using <network> as main AdNetwork (<pref>)",
-              r"\[SDK\] Using (\S+) as main AdNetwork \(([^)]*)\)")
-MAIN_APPLOVIN_UNASSIGNED = _p("main_applovin_unassigned", "[SDK] Using AppLovin as main AdNetwork (Unassigned)",
-                              r"\[SDK\] Using AppLovin as main AdNetwork \(Unassigned\)")
-MAIN_METICA = _p("main_metica", "[SDK] Using Metica as main AdNetwork (Metica)",
-                 r"\[SDK\] Using Metica as main AdNetwork \(Metica\)")
+# GD SDK builds patched by Metica Integration Tools add the saved pref in brackets; older ones end at "AdNetwork"
+# (seen on com.ig.gun.flip.battle: "[SDK] Using Metica as main AdNetwork").
+MAIN_ANY = _p("main_any", "[SDK] Using <network> as main AdNetwork[ (<pref>)]",
+              r"\[SDK\] Using (\S+) as main AdNetwork(?: \(([^)]*)\))?\s*$")
+MAIN_APPLOVIN_UNASSIGNED = _p("main_applovin_unassigned", "[SDK] Using AppLovin as main AdNetwork[ (Unassigned)]",
+                              r"\[SDK\] Using AppLovin as main AdNetwork(?: \(Unassigned\))?\s*$")
+MAIN_METICA = _p("main_metica", "[SDK] Using Metica as main AdNetwork[ (Metica)]",
+                 r"\[SDK\] Using Metica as main AdNetwork(?: \(Metica\))?\s*$")
 
 # 2. AdMob
 ADMOB = {
@@ -62,6 +64,12 @@ APPLOVIN = {
     "max_mrec": _p("max_showing_mrec", '[MaxUnityAdManager] Showing MREC with ad unit id "…" (AppLovinSdk)',
                    r'\[MaxUnityAdManager\] Showing MREC with ad unit id "([^"]*)"', tag=APPLOVIN_SDK),
 }
+
+# AppLovin MAX's own revenue line per ad (Unity plugin), as gd-analytics-autopilot's ad map reads it.
+# groups: 1 format (Interstitial, Rewarded, RewardedInterstitial, Banner, MRec, AppOpen), 2 params (placement: …)
+APPLOVIN_REVENUE = _p("applovin_revenue", "[AppLovin MAX] Invoking event: On<Format>AdRevenuePaidEvent",
+                      r"\[AppLovin MAX\] Invoking event: On(Interstitial|Rewarded|RewardedInterstitial|Banner|MRec|AppOpen)"
+                      r"(?:Ad)?RevenuePaidEvent(?:\.\s*Params:\s*(.*))?", tag=None)
 
 # 4. Remote switch
 REMOTE_SAVED_METICA = _p("remote_saved_metica", "[SDK] Remote Switch saved: Metica as pref",
@@ -91,6 +99,8 @@ QA_HOOK_READY = _p("qa_hook_ready", "[QA] Hook ready", r"\[QA\] Hook ready", tag
 
 # Logcat window search keyword per screenshot
 FILTERS = {
+    "sdk": "[SDK]",
+    "switch": "Remote Switch",
     "admob": "[admob]",
     "applovin": "showing",
     "remote": "as main",

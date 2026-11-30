@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_device import FakeAdb, FakeCamera
+from fake_device import FakeAdb, FakeCamera, FakePlayer, FakeProxy, FakeTraffic
 from metica_qa.camera_client import PNG_MAGIC, Camera, CameraError, check_ready, row_of
 from metica_qa.config import Config
 from metica_qa.logcat import parse_line
@@ -16,22 +16,23 @@ from metica_qa.runner import RunError, adb_path, run
 
 def _run(cfg, adb, cam, tmp_path, **kw):
     out = []
-    code, state = run(cfg, adb=adb, camera=cam, out=tmp_path, say=out.append, **kw)
+    code, state = run(cfg, adb=adb, camera=cam, out=tmp_path, say=out.append, player=FakePlayer(adb),
+                      proxy=FakeProxy(adb), traffic=FakeTraffic(adb), dashboard=None, **kw)
     return code, state, out
 
 
 def test_every_screenshot_taken_with_search_and_proof(make_cfg, tmp_path):
     adb = FakeAdb()
     cam = FakeCamera(adb)
-    code, state, _ = _run(make_cfg(), adb, cam, tmp_path, steps=["admob", "applovin", "remote", "metica", "5x5"])
+    code, state, _ = _run(make_cfg(), adb, cam, tmp_path, steps=["applovin", "admob", "switch", "metica", "trial", "holdout"])
     assert code == 0, json.dumps(state.data["steps"], indent=1)
     shots = {s["file"]: s for s in state.data["shots"]}
     logcat_shots = [s for s in state.data["shots"] if s["kind"] == "logcat"]
     assert all(s["status"] == "ok" for s in logcat_shots), [s["status"] for s in logcat_shots]
     for s in logcat_shots:
         assert (state.folder / s["file"]).read_bytes().startswith(PNG_MAGIC)
-    assert shots["01_admob.png"]["filter"] == "[admob]"
-    assert shots["03_remote_switch_session1.png"]["filter"] == "as main"
+    assert shots["03_admob.png"]["filter"] == "[admob]"
+    assert shots["05_metica_as_main.png"]["filter"] == "as main"
     # the window was pointed at every new process, and set up once
     selects = [c for c in cam.calls if c[0] == "selectProcess"]
     sessions = [s for s in state.data["sessions"]]
@@ -39,25 +40,25 @@ def test_every_screenshot_taken_with_search_and_proof(make_cfg, tmp_path):
     assert cam.calls[:3] == [("probe",), ("show",), ("setDevice", "FAKE01")]
     assert ("logcat_buffer", "16M") in adb.calls
     # search, then select the proof, then capture
-    i = cam.calls.index(("capture", "04_remote_switch_session2.png"))
+    i = cam.calls.index(("capture", "05_metica_as_main.png"))
     assert cam.calls[i - 2] == ("setFilter", "as main")
     assert cam.calls[i - 1] == ("highlight", ["[SDK] Using Metica as main AdNetwork (Metica)"])
     five = [c for c in cam.calls if c[0] == "highlight" and len(c[1]) == 10]
     assert len(five) == 2       # 5 interstitial + 5 rewarded lines, Trial and Holdout
-    assert all(c["ok"] for c in state.data["steps"]["remote"]["checks"])
+    assert all(c["ok"] for c in state.data["steps"]["switch"]["checks"])
     summary = (state.folder / "summary.md").read_text()
     assert "| Logcat Camera | Android Logcat 1.4.7 in Unity 2022.3.40f1 (WindowsEditor) |" in summary
-    assert "| 01_admob.png | admob | `[admob]` | ok |" in summary
+    assert "| 03_admob.png | admob | `[admob]` | ok |" in summary
 
 
 def test_failed_screenshot_fails_the_step_and_run_goes_on(make_cfg, tmp_path):
     adb = FakeAdb()
     cam = FakeCamera(adb, fail={"highlight": "Not in the Logcat window after 20 s"})
-    code, state, _ = _run(make_cfg(), adb, cam, tmp_path, steps=["admob", "applovin"])
+    code, state, _ = _run(make_cfg(), adb, cam, tmp_path, steps=["applovin", "admob"])
     st = state.data["steps"]
-    assert st["admob"]["status"] == "FAIL" and st["applovin"]["status"] == "PASS"
-    shot = [c for c in st["admob"]["checks"] if c["label"].startswith("Screenshot")][0]
-    assert not shot["ok"] and "Not in the Logcat window" in shot["detail"]
+    assert st["applovin"]["status"] == "FAIL" and st["admob"]["status"] == "PASS"
+    shot = [c for c in st["applovin"]["checks"] if c["label"].startswith("Screenshot") and not c["ok"]][0]
+    assert "Not in the Logcat window" in shot["detail"]
     assert state.data["shots"][0]["status"].startswith("failed: ")
     assert code == 1
 
@@ -73,7 +74,7 @@ def test_window_not_following_session(make_cfg, tmp_path):
 def test_camera_not_ready_stops_before_the_run(make_cfg, tmp_path):
     cam = FakeCamera(fail={"probe": "Android Logcat is 1.5.0; verified only against 1.4.7"})
     with pytest.raises(RunError, match="verified only against 1.4.7"):
-        run(make_cfg(), adb=FakeAdb(), camera=cam, out=tmp_path, say=lambda m: None)
+        run(make_cfg(), adb=FakeAdb(), camera=cam, out=tmp_path, say=lambda m: None, player=None, dashboard=None)
     assert not list(tmp_path.iterdir())
 
 

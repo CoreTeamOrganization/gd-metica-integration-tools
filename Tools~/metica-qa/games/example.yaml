@@ -4,13 +4,30 @@
 package: com.example.game
 name: Example Game
 apk: null                       # or pass --apk; a relative path is relative to this file
+drive: null                     # or pass --drive: Google Drive link, shared as "Anyone with the link"
 
-# How ads are shown:
-#   auto   QA hook when the build has it, else taps below where set, else asks the tester
+# Who shows the ads:
+#   auto   Game Probe when it is set up, else the QA hook, else taps below where set, else asks the tester
+#   probe  Game Probe (Claude plays) only
 #   hook   GDSDK QA hook only (docs/gdsdk-qa-hook.md)
 #   taps   screen taps only (FRAGILE)
 #   manual the tester shows each ad; the runner waits for the log line
 driver: auto
+probe_model: sonnet             # or opus
+minutes: {applovin: 10, admob: 8, metica: 10, trial: 15, holdout: 15, adjust: 10}   # Game Probe play, at most
+counts: {interstitial: 5, rewarded: 5}   # per test ID
+
+# The blocking proxy and the traffic reader (phone traffic over the USB cable)
+proxy_port: 9090
+wire_port: 9092
+remote_config_hosts: [firebaseremoteconfig.googleapis.com]
+remote_block_seconds: 10
+applovin_hosts: [applovin.com, applvn.com]
+switch_attempts: 3
+adjust_window: [-0.5, 3.0]
+
+# Metica dashboard (SmartFloors > Integration testing); then: metica-qa dashboard-login
+dashboard: {url: null, state: storage_state.json}
 
 # Metica test users, set with: adb shell setprop debug.metica.test_user_id "<id>"
 test_user_prop: debug.metica.test_user_id
@@ -58,6 +75,9 @@ watch:                          # seconds a full-screen ad stays up before Back 
 interstitial_cooldown: 0        # seconds between interstitials when there is no QA hook
 app_open_background: 3          # seconds in the background before coming back (app open ad)
 
-proxy_ip: null                  # build step 3 (Adjust)
-validator_path: null            # gd-ad-sdk-validator checkout, if not next to this repo
-adb: null                       # path to adb, if not on PATH
+# Other GD tools' checkouts, if not next to this repo
+validator_path: null            # gd-ad-sdk-validator
+proxycatcher_path: null         # proxycatcher
+probe_path: null                # gd-game-probe
+autopilot_path: null            # gd-analytics-autopilot
+adb: null                       # path to adb; default: Unity's (from the Logcat Camera), then PATH

@@ -21,7 +21,7 @@ from types import ModuleType
 from typing import Iterator, Optional
 
 ENV = "GD_AD_SDK_VALIDATOR"
-NEEDED = ("app_pids", "relaunch", "relaunch_clean", "crashed")
+NEEDED = ("app_pids", "relaunch", "relaunch_clean", "crashed", "measure_clock_offset")
 
 _module: Optional[ModuleType] = None
 

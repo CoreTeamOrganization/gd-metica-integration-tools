@@ -36,17 +36,15 @@ Rules:
 | Who plays, ad map, game memory | Game Probe play loop via gd-analytics-autopilot (pulls Game Probe's latest), `src/admap.js`, `~/.gd-tools/game-memory/<pkg>.json` |
 | Logcat screenshots | Logcat Camera (built, build step 2) |
 
-## Build status and order (stop for review after each)
-1. Done: runner, raw logcat per session, pass/fail checks (`Tools~/metica-qa`, 32 tests).
+## Build status
+1. Done: runner, raw logcat per session, pass/fail checks.
 2. Done, not yet run in Unity: Logcat Camera (`unity-logcat-camera`, Android Logcat 1.4.7).
-3. Rework the runner to the checks above: Drive download, step names, proxy blocking (Remote Config 10 s, AppLovin),
-   proxy reset in Cleanup, Trial and Holdout as separate checks.
-4. Game Probe as the player: start it per check with the check's goal, stop it when the log counts are met; ad map
-   written after AppLovin ads and read by later checks. Manual play stays as fallback.
-5. Adjust revenue callbacks: test copy + wire capture, matching (amount, time with measured phone clock offset,
-   response status), unmatched list, requests screenshot.
-6. Metica dashboard capture (Playwright, saved login): Trial and Holdout cards.
-7. End to end on `com.kkz.animal.skincare.games`.
+3. Done: the checks above: Drive download, proxy blocking (Remote Config 10 s, AppLovin), Trial and Holdout.
+4. Done: Game Probe as the player (launcher reusing its act.js), ad map into the shared game memory.
+5. Done: Adjust from real traffic (autopilot's test copy + wire.py), pairing and unmatched list.
+6. Done: Metica dashboard capture (Playwright, saved login).
+7. Done: the page (`metica-qa ui`, localhost:3300).
+8. Next: end to end on a real phone (needs a session on the QA computer), then Animal Makeover ASMR.
 GDSDK QA hook spec: optional now that Game Probe plays; later if wanted.
 
 ## Open questions

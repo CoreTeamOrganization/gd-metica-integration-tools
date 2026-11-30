@@ -20,18 +20,33 @@ import yaml
 # Canonical ad formats. The revenue log names them differently; see REVENUE_NAME.
 FORMATS = ("banner", "interstitial", "rewarded", "mrec", "app_open")
 FULLSCREEN = ("interstitial", "rewarded", "app_open")
-DRIVERS = ("auto", "hook", "taps", "manual")
+DRIVERS = ("auto", "probe", "hook", "taps", "manual")
 
 DEFAULTS: dict[str, Any] = {
     "package": None,
     "name": None,
     "apk": None,
-    "adb": None,                    # path to adb; default: PATH, then $ANDROID_HOME/platform-tools
-    "validator_path": None,         # gd-ad-sdk-validator checkout (for devicelog.py)
-    "proxy_ip": None,               # build step 3
-    # How ads are shown: the GDSDK QA hook, screen taps from `taps`, or the tester by hand.
-    # auto = hook when the build answers, else taps when set for that action, else manual.
+    "drive": None,                  # Google Drive link to the APK (shared as "Anyone with the link")
+    "adb": None,                    # path to adb; default: Unity's (from the Logcat Camera), PATH, $ANDROID_HOME
+    # Checkouts of the other GD tools (default: next to this repo, see siblings.py)
+    "validator_path": None,         # gd-ad-sdk-validator: devicelog.py
+    "proxycatcher_path": None,      # proxycatcher: the blocking proxy
+    "probe_path": None,             # gd-game-probe: Claude plays the game (act.js)
+    "autopilot_path": None,         # gd-analytics-autopilot: test copy + traffic capture for Adjust
+    # Who shows the ads. probe = Game Probe (Claude plays). auto = probe when its checkout and node are there,
+    # else the GDSDK QA hook when the build answers, else taps from `taps`, else the tester by hand.
     "driver": "auto",
+    "probe_model": "sonnet",
+    "minutes": {"applovin": 10, "admob": 8, "metica": 10, "trial": 15, "holdout": 15, "adjust": 10},
+    "counts": {"interstitial": 5, "rewarded": 5},   # per test ID
+    "proxy_port": 9090,             # the blocking proxy (AppLovin ads, AdMob ads)
+    "wire_port": 9092,              # gd-analytics-autopilot's traffic reader (Adjust)
+    "remote_config_hosts": ["firebaseremoteconfig.googleapis.com"],
+    "remote_block_seconds": 10,
+    "applovin_hosts": ["applovin.com", "applvn.com"],   # gd-ad-sdk-validator hosts.py
+    "switch_attempts": 3,           # launches before giving up on Metica being main
+    "adjust_window": [-0.5, 3.0],   # s: an Adjust ad_revenue counts for a Metica line sent this long after it
+    "dashboard": {"url": None, "state": "storage_state.json"},
     "qa_hook": {
         "enable_prop": "debug.gdsdk.qa",
         "action": "com.gamedistrict.gdsdk.QA_COMMAND",
@@ -50,10 +65,10 @@ DEFAULTS: dict[str, Any] = {
     "retries": {"no_fill": 3},      # extra attempts when an ad does not show
     "timeouts": {                   # seconds
         "fresh": 90,                # first launch: session count + main network lines
+        "remote": 120,              # "Remote Switch saved: Metica as pref"
         "relaunch": 60,             # a relaunch until "Using … as main AdNetwork"
         "admob": 60,                # each AdMob line
         "applovin": 60,             # each AppLovin line
-        "remote": 120,              # "Remote Switch saved: Metica as pref"
         "ad": 45,                   # one ad, from the show request to its revenue line
         "ad_manual": 180,           # the same when the tester shows it by hand
         "ad_close": 60,             # a full-screen ad, from its revenue line to closed
@@ -212,3 +227,12 @@ class Config:
     @property
     def pid_poll(self) -> float:
         return float(self.data["pid_poll"])
+
+    def minutes(self, step: str) -> float:
+        return float((self.data.get("minutes") or {}).get(step, 10))
+
+    def count(self, fmt: str) -> int:
+        return int((self.data.get("counts") or {}).get(fmt, 5))
+
+    def opt(self, key: str) -> Optional[str]:
+        return self.data.get(key)

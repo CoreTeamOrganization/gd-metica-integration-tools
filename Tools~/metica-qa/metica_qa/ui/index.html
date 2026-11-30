@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GD Metica QA</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141414);--ink:light-dark(#121212,#ececea);--mute:light-dark(#585853,#a6a6a0);--plane:light-dark(#efefeb,#1f1f1e);--rule:light-dark(#d9d9d3,#33332f);--app:light-dark(#f6f6f3,#1a1a19);--ok:light-dark(#18864b,#4cc47f);--bad:light-dark(#c93a3a,#ff7a6e);--run:light-dark(#1f4fd1,#86a8ff)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--app);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.mono,code{font-family:ui-monospace,Consolas,"JetBrains Mono",monospace;font-size:13px;overflow-wrap:anywhere}
+img{max-width:100%}
+.runv>*{min-width:0}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--rule)}
+header b{font-size:17px;margin-right:auto}
+.chip{font-size:13px;border:1px solid var(--rule);border-radius:999px;padding:2px 10px;background:var(--bg);white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px}
+.dot.run{background:var(--run)}
+main{padding:16px;max-width:1300px;margin:0 auto}
+.pn{background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:14px}
+.pn h3{margin:0 0 10px;font-size:15px}
+.pn h3 span{font-weight:400;color:var(--mute);font-size:13px}
+label{display:block;font-weight:600;font-size:14px;margin:0 0 4px}
+input[type=text],select{width:100%;font:15px system-ui,sans-serif;padding:9px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+.field{margin-bottom:14px}
+button{font:600 15px system-ui,sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:6px;padding:10px 18px;min-height:42px;cursor:pointer}
+button.ghost{background:var(--bg);color:var(--ink);border:1px solid var(--rule)}
+button:disabled{opacity:.5;cursor:default}
+.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start}
+.err{color:var(--bad);margin:8px 0 0}
+.log{font:13px ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:var(--plane);border-radius:6px;padding:8px 10px}
+.ask{border:2px solid var(--run);border-radius:8px;padding:14px;background:var(--bg)}
+.checks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0}
+.checks label{font-weight:400;display:flex;gap:6px;align-items:center;margin:0}
+.runv{display:grid;grid-template-columns:220px 240px minmax(0,1fr);gap:14px;align-items:start}
+.rail{display:flex;flex-direction:column;gap:4px}
+.ri{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px;padding:7px 8px;border-radius:6px;font-size:14px}
+.ri.cur{background:var(--bg);border:1px solid var(--rule);font-weight:600}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.wait{color:var(--mute)}.runc{color:var(--run)}
+.phone{width:100%;border-radius:22px;border:8px solid #1b1b1d;background:#1b1b1d;display:block;min-height:200px;object-fit:contain}
+.ck{list-style:none;margin:0;padding:0}
+.ck li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.ck li:last-child{border-bottom:0}
+.ck .d{display:block;color:var(--mute);font-size:13px}
+.right{display:grid;gap:12px}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.th a{display:block;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:#282828}
+.th img{display:block;width:100%;height:90px;object-fit:cover;object-position:top left}
+.th .nm{font:12.5px ui-monospace,monospace;margin-top:4px;overflow-wrap:anywhere}
+.th .st{font-size:12.5px;color:var(--mute)}
+.big{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:0 0 6px}
+@media(max-width:1000px){.runv{grid-template-columns:200px minmax(0,1fr)}.runv .rail{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.runv .right{grid-column:2}}
+@media(max-width:700px){.two,.runv{grid-template-columns:minmax(0,1fr)}.runv .right{grid-column:1}}
+</style>
+</head>
+<body>
+<header><b>GD Metica QA</b><span id="chips"></span></header>
+<main id="main"></main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const icon = st => st === 'PASS' || st === true ? '<span class="ok">✓</span>' : st === 'FAIL' || st === false ? '<span class="bad">✗</span>'
+  : st === 'RUN' ? '<span class="runc">●</span>' : st === 'SKIP' ? '<span class="wait">–</span>' : '<span class="wait">…</span>';
+const post = (p, body) => fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+  .then(r => r.json()).then(j => { if (j.error) alert(j.error); return j; });
+const fmt = s => s ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : '';
+let devices = [], view = '', S = null;
+
+async function loadDevices() {
+  devices = await fetch('/api/devices').then(r => r.json()).catch(() => []);
+  render(true);
+}
+
+function chips() {
+  const i = S.info || {}, m = (S.run && S.run.meta) || {};
+  const out = [];
+  if (i.package) out.push(`<span class="chip">${esc(m.name || i.package)}${i.version ? ' · ' + esc(i.version) : ''}</span>`);
+  if (i.device) out.push(`<span class="chip"><span class="dot"></span>${esc((m.device && m.device.model) || i.device)}</span>`);
+  if (m.camera) out.push('<span class="chip"><span class="dot"></span>Logcat Camera</span>');
+  if (S.phase === 'running') out.push(`<span class="chip"><span class="dot run"></span>${fmt(S.elapsed)}</span>`);
+  $('#chips').innerHTML = out.join(' ');
+}
+
+function setup() {
+  const opts = devices.map(d => `<option value="${esc(d.serial)}" ${d.state !== 'device' ? 'disabled' : ''}>${esc(d.model || d.serial)} · ${esc(d.serial)}${d.state !== 'device' ? ' (' + esc(d.state) + ')' : ''}</option>`).join('');
+  return `<div class="two"><div class="pn">
+    <div class="field"><label for="drive">Build (Google Drive link, shared as "Anyone with the link")</label><input type="text" id="drive" placeholder="https://drive.google.com/file/d/…/view"></div>
+    <div class="field"><label for="device">Phone</label><select id="device">${opts || '<option value="">No phone found: plug it in and allow USB debugging</option>'}</select></div>
+    <button id="go">Download and install</button> <button class="ghost" id="refresh">Look for phones again</button>
+    ${S.phase === 'error' ? `<p class="err">${esc(S.message)}</p>` : ''}
+  </div><div class="pn"><h3>Before you start</h3><ul class="ck">
+    <li>${icon()}<span>Unity open with the Logcat Camera project<span class="d">for the Logcat screenshots</span></span></li>
+    <li>${icon()}<span>Phone unlocked, USB debugging allowed<span class="d">the tool keeps the screen on during the run</span></span></li>
+    <li>${icon()}<span>Claude signed in (Game Probe plays the game)</span></li>
+  </ul></div></div>`;
+}
+
+function installing() {
+  return `<div class="pn"><h3>Getting the build</h3><div class="log">${esc(S.log.join('\n'))}</div></div>`;
+}
+
+function confirm() {
+  const i = S.info;
+  return `<div class="two"><div class="ask"><p><b>Turn Metica on in Firebase Remote Config for ${esc(i.package)}, then press Continue.</b></p>
+    <div class="checks">${S.checks.map(c => `<label><input type="checkbox" class="step" value="${c.key}" checked> ${esc(c.title)}</label>`).join('')}</div>
+    <div class="checks"><label><input type="checkbox" id="cam" checked> Logcat screenshots (Unity Logcat Camera)</label></div>
+    <button id="cont">Continue</button> <button class="ghost" id="back">Cancel</button></div>
+    <div class="pn"><h3>Installed</h3><div class="log">${esc(S.log.join('\n'))}</div></div></div>`;
+}
+
+function stepState(key) {
+  const run = S.run || {}, st = (run.steps || {})[key];
+  if (run.current && run.current.key === key) return 'RUN';
+  return st ? st.status : '';
+}
+
+function running() {
+  const run = S.run || {}, cur = run.current, shots = run.shots || [];
+  const rail = `<div class="rail">${S.checks.map(c => `<div class="ri${cur && cur.key === c.key ? ' cur' : ''}"><span>${icon(stepState(c.key))}</span><span>${esc(c.title)}</span></div>`).join('')}</div>`;
+  const last = cur || Object.values(run.steps || {}).slice(-1)[0];
+  const checks = last ? `<div class="pn"><h3>${esc(last.title)} <span>${cur ? 'running' : esc(last.status)}</span></h3><ul class="ck">${(last.checks || []).map(c => `<li>${icon(c.ok)}<span class="mono">${esc(c.label)}${c.detail ? `<span class="d">${esc(c.detail)}</span>` : ''}</span></li>`).join('') || '<li><span></span><span class="wait">nothing checked yet</span></li>'}${(last.notes || []).slice(-3).map(n => `<li><span class="wait">·</span><span class="d">${esc(n)}</span></li>`).join('')}</ul></div>` : '';
+  const thumbs = shots.length ? `<div class="pn"><h3>Screenshots <span>${shots.length}</span></h3><div class="thumbs">${shots.map(s => `<div class="th">${s.status === 'ok' ? `<a href="/files/${encodeURIComponent(s.file)}" target="_blank"><img src="/files/${encodeURIComponent(s.file)}" alt=""></a>` : ''}<div class="nm">${esc(s.file)}</div><div class="st">${esc(s.status)}</div></div>`).join('')}</div></div>` : '';
+  const done = S.phase === 'done' && run.steps;
+  const head = done ? (() => {
+    const v = Object.values(run.steps).filter(s => s.status !== 'SKIP'), p = v.filter(s => s.status === 'PASS').length;
+    return `<div class="pn"><div class="big">${p} of ${v.length} checks passed</div><p class="d">Folder: <span class="mono">${esc(S.folder)}</span></p>
+      <p><a href="/files/summary.md" target="_blank">summary.md</a> · <a href="/files/run.json" target="_blank">run.json</a></p><button class="ghost" id="new">New run</button></div>`;
+  })() : `<div><button class="ghost" id="stop">Stop</button></div>`;
+  return `<div class="runv">${rail}
+    <div>${S.frame ? `<img class="phone" src="${S.frame}" alt="Phone screen">` : '<div class="phone"></div>'}<p class="d">${S.frame ? 'Game Probe\'s latest screen' : 'The phone screen shows here while Game Probe plays'}</p></div>
+    <div class="right">${head}${checks}<div class="pn"><h3>What is happening</h3><div class="log" id="log">${esc(S.log.slice(-25).join('\n'))}</div></div>${thumbs}</div></div>`;
+}
+
+function render(force) {
+  if (!S) return;
+  chips();
+  const v = S.phase === 'setup' || S.phase === 'error' ? 'setup' : S.phase;
+  // keep typed text: only rebuild the setup form when the view changes
+  if ((v === 'setup' || v === 'confirm') && view === v && !force) return;
+  view = v;
+  $('#main').innerHTML = v === 'setup' ? setup() : v === 'installing' ? installing() : v === 'confirm' ? confirm() : running();
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  on('go', () => post('/api/install', { drive: $('#drive').value, device: $('#device').value }).then(tick));
+  on('refresh', loadDevices);
+  on('cont', () => post('/api/continue', { steps: [...document.querySelectorAll('.step:checked')].map(x => x.value), camera: $('#cam').checked }).then(tick));
+  on('back', () => post('/api/reset').then(tick));
+  on('stop', () => post('/api/stop'));
+  on('new', () => post('/api/reset').then(() => { view = ''; tick(); }));
+}
+
+async function tick() {
+  try { S = await fetch('/api/state').then(r => r.json()); render(); } catch {}
+}
+loadDevices();
+tick();
+setInterval(tick, 1500);
+}
+</script>
+</body>
+</html>

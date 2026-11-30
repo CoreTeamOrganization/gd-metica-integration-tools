@@ -33,6 +33,12 @@ def test_every_spec_line_matches():
         assert pat.match(tag, msg), (pat.key, msg)
         assert not pat.match("SomeOtherTag", msg) or pat.tag is None, pat.key
     assert not P.SESSION_COUNT_1.match("Monetization", "[SDK] Session Count : 12")
+    # builds without the pref in brackets (seen on a real device)
+    assert P.MAIN_METICA.match("Monetization", "[SDK] Using Metica as main AdNetwork")
+    assert P.MAIN_APPLOVIN_UNASSIGNED.match("Monetization", "[SDK] Using AppLovin as main AdNetwork")
+    m = P.MAIN_ANY.match("Monetization", "[SDK] Using Metica as main AdNetwork")
+    assert m.group(1) == "Metica" and m.group(2) is None
+    assert not P.MAIN_METICA.match("Monetization", "[SDK] Using Metica as main AdNetwork (Unassigned)")
     assert not P.MAIN_APPLOVIN_UNASSIGNED.match("Monetization", "[SDK] Using Metica as main AdNetwork (Unassigned)")
 
 
