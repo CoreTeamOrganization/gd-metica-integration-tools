@@ -8,6 +8,7 @@ import socket
 import subprocess
 import time
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -246,7 +247,9 @@ def test_probe_launcher_end_to_end(tmp_path, monkeypatch):
     out = tmp_path / "agent.json"
     monkeypatch.setenv("TEST_OUT", str(out))
     cfg = Config.load(None, {"package": PKG, "name": "Animal Makeover ASMR", "probe_path": str(probe)})
-    player = ProbePlayer(cfg, FakeAdb(), tmp_path / "run", say=lambda m: None)
+    # a relative run folder, as `metica-qa run` gives (qa-runs\...): the launcher runs in Game Probe's folder
+    monkeypatch.chdir(tmp_path)
+    player = ProbePlayer(cfg, FakeAdb(), Path("run"), say=lambda m: None)
     goals = [Goal("interstitial", P.METICA_REVENUE, count=5), Goal("rewarded", P.METICA_REVENUE, count=5)]
     d = tmp_path / "run" / "play" / "trial"
     monkeypatch.setenv("TEST_DIR", str(d))

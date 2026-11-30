@@ -50,7 +50,8 @@ class ProbePlayer:
     def __init__(self, cfg, adb, folder: Path, say: Callable[[str], None] = print):
         self.cfg = cfg
         self.adb = adb
-        self.folder = Path(folder)
+        # absolute: the launcher runs in Game Probe's folder, so a relative run folder (qa-runs\...) points nowhere
+        self.folder = Path(folder).resolve()
         self.say = say
         self.probe_dir = siblings.require("gd-game-probe", cfg.opt("probe_path"), "Game Probe plays the game")
         self.node = shutil.which("node")
@@ -96,13 +97,20 @@ class ProbePlayer:
     def error(self) -> str:
         if self.dir is None:
             return ""
-        for line in reversed((self.dir / "player.log").read_text(encoding="utf-8", errors="replace").splitlines()):
+        lines = (self.dir / "player.log").read_text(encoding="utf-8", errors="replace").splitlines()
+        for line in reversed(lines):
             try:
                 msg = json.loads(line)
             except ValueError:
                 continue
             if isinstance(msg, dict) and msg.get("error"):
                 return str(msg["error"])
+        code = self.proc.poll() if self.proc is not None else None
+        if code not in (None, 0):
+            # the launcher crashed before it could print a JSON error (a Node exception): its own words
+            said = next((ln.strip() for ln in lines if ln.strip().startswith(("Error", "TypeError", "SyntaxError"))),
+                        next((ln.strip() for ln in reversed(lines) if ln.strip()), ""))
+            return f"the Game Probe launcher exited with code {code}: {said[:300]} (see {self.dir / 'player.log'})"
         return ""
 
     def stop(self, grace: float = 90) -> None:

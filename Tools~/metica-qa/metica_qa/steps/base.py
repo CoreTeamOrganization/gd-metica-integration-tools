@@ -179,7 +179,8 @@ class Context:
             self.say("  privacy policy accepted (Game Probe)")
         elif not done():
             err = self.player.error()
-            self.say(f"  the privacy policy was not accepted within {timeout:.0f} s" + (f": {err}" if err else ""))
+            self.say(f"  the privacy policy was not accepted: {err}" if err else
+                     f"  the privacy policy was not accepted within {timeout:.0f} s")
 
     def follow(self, s: LogSession) -> None:
         """Point the Logcat window at the new process, so it reads this session from its first line.
