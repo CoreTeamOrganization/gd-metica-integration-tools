@@ -36,6 +36,17 @@ Lives in `Tools~/` so Unity ignores it. Workflow page: https://claude.ai/artifac
 | [gd-ad-sdk-validator](https://github.com/CoreTeamOrganization/gd-ad-sdk-validator) | `devicelog.py` (process ids, relaunch, `pm clear`, crash check, clock offset); AppLovin host list |
 | this repo | the Logcat Camera (`unity-logcat-camera/`), Unity's Android Logcat window driven for the screenshots |
 
+## Quick setup on Windows
+
+```powershell
+git clone -b claude/metica-qa-automation https://github.com/CoreTeamOrganization/gd-metica-integration-tools
+cd "gd-metica-integration-tools\Tools~\metica-qa"
+powershell -ExecutionPolicy Bypass -File setup.ps1 -UnityProject "C:\path\to\your\open\Unity\project"
+venv\Scripts\metica-qa ui
+```
+
+setup.ps1 does steps 2 to 5 below (and copies the Logcat Camera into that Unity project).
+
 ## Prerequisites (once per QA computer)
 
 1. **Python 3.10+, Node.js 20+, Git.**
