@@ -20,6 +20,9 @@ namespace GameDistrict.MeticaIntegrationTools
     /// <para>And AdMob raises its events off the Unity main thread (<see cref="AdmobThreading"/>):
     /// RaiseAdEventsOnUnityMainThread false in AdNetworkAdmob, and AdmobRewarded's reward
     /// reaching the game through ThreadDispatcher.</para>
+    ///
+    /// <para>And the AdMob and AppLovin ad-unit scripts log load, show and revenue
+    /// (<see cref="AdUnitLogs"/>) — the revenue log in the Metica units' form.</para>
     /// </summary>
     public sealed class PatchCoreFilesStep : MeticaStep
     {
@@ -41,7 +44,10 @@ namespace GameDistrict.MeticaIntegrationTools
             "already has false) and, where this tool turned it off, queues its init handler onto " +
             "ThreadDispatcher; in AdmobRewarded every call of the reward (and a dismissed) callback an " +
             "AdMob event reaches goes through ThreadDispatcher. A reward handler the tool can't follow " +
-            "is listed to check by hand. AdNetworkController and AdNetworkAppLovin are not touched. Originals are " +
+            "is listed to check by hand. The AdMob and AppLovin ad-unit scripts (AdmobRewarded, ApplovinInterstitial, …) " +
+            "get a log where their loaded callback, show function or revenue callback has none, and a revenue log in " +
+            "the Metica units' form (\"Rewarded revenue paid - AdUnit: …, Revenue: …, Network: …, Placement: …\") — " +
+            "one in another form is reworded; AppLovin rewarded gets an OnAdLoadedEvent handler that only logs. AdNetworkController and AdNetworkAppLovin are not touched. Originals are " +
             "backed up to <project>/MeticaIntegrationBackups/ first; an edit whose anchor isn't found is " +
             "logged with what to add by hand rather than guessed.";
 
@@ -100,7 +106,7 @@ namespace GameDistrict.MeticaIntegrationTools
             MeticaPaths.ConsentManager,
             MeticaPaths.AdNetworkAdmob,
             MeticaPaths.AdmobRewarded
-        };
+        }.Concat(AdUnitLogs.Paths);
 
         public override string ReviewHint =>
             "Read this one line by line. AdNetworkController.cs and IAdNetworkService.cs must not change.";
@@ -144,7 +150,9 @@ namespace GameDistrict.MeticaIntegrationTools
             var admob = AdmobThreading.Missing();
             missing.AddRange(admob);
 
-            var byHand = AdmobThreading.ToCheckByHand();
+            missing.AddRange(AdUnitLogs.Missing());
+
+            var byHand = AdmobThreading.ToCheckByHand().Concat(AdUnitLogs.ToCheckByHand()).ToList();
 
             if (missing.Count == 0)
             {
@@ -155,8 +163,9 @@ namespace GameDistrict.MeticaIntegrationTools
 
             // One count up front; the list itself goes under "Why?" as the extra problems.
             // The direct-invoke rule, the Adjust ad source and the AdMob threading count as patches
-            // too — AdmobThreading lists at most one line for each of its two files.
-            var total = checks.Length + 2 + (ConsentListIsFixed ? 1 : 0) + 2;
+            // too — AdmobThreading lists at most one line for each of its two files, AdUnitLogs one
+            // for each ad-unit script the project has.
+            var total = checks.Length + 2 + (ConsentListIsFixed ? 1 : 0) + 2 + AdUnitLogs.Present();
             result.Problem($"{missing.Count} of {total} patches missing.");
             foreach (var what in missing)
                 result.Problem($"Missing: {what}");
@@ -206,6 +215,7 @@ namespace GameDistrict.MeticaIntegrationTools
             PatchAnalyticsManager(log);
             PatchAdjustAnalyticsNetwork(log);
             AdmobThreading.Apply(log);
+            AdUnitLogs.Apply(log);
 
             // GD SDK 5.0–5.2: consent changes reach only the services in ConsentManager's fixed
             // list. The Pre530 AdNetworkMetica applies consent once Metica is up; this keeps it

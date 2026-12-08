@@ -36,7 +36,7 @@ namespace GameDistrict.MeticaIntegrationTools
 
         // Custom SDK: what the snippet is for. -1: as the project has it.
         [SerializeField] private int _customSplit = -1;
-        [SerializeField] private int _customSource = -1;
+        [SerializeField] private int _customSource = (int)RemoteSwitchPatch.DefaultSource;
         [SerializeField] private bool _customKeepBoth;
 
         /// <summary>What the last Apply did, shown under the button.</summary>
@@ -284,12 +284,13 @@ namespace GameDistrict.MeticaIntegrationTools
 
             ShowLastLog();
 
-            // The line for the game's fetch handler.
+            // The line for the game's fetch handler. A window saved before the defaults had -1.
+            if (_customSource < 0) _customSource = (int)RemoteSwitchPatch.DefaultSource;
             var controls = El("mi-controls");
             controls.Add(Choice(new StepChoice("Remote value",
-                new[] { "Pick one…", RemoteSwitchPatch.ParameterLabel, RemoteSwitchPatch.JsonLabel },
-                _customSource + 1,
-                index => _customSource = index - 1,
+                new[] { RemoteSwitchPatch.ParameterLabel, RemoteSwitchPatch.JsonLabel },
+                _customSource == (int)RemoteSwitchSource.Parameter ? 0 : 1,
+                index => _customSource = index,
                 RemoteSwitchPatch.ParameterSummary + "\n" + RemoteSwitchPatch.JsonSummary)));
 
             if (_customSource == (int)RemoteSwitchSource.Parameter)
@@ -300,7 +301,6 @@ namespace GameDistrict.MeticaIntegrationTools
                     RemoteSwitchPatch.KeepBothSummary + "\n" + RemoteSwitchPatch.NewSummary)));
             _content.Add(controls);
 
-            if (_customSource < 0) return;
 
             AddSnippet(Snippet((RemoteSwitchSource)_customSource, _customKeepBoth),
                 "Paste into your Remote Config fetch handler, after the fetch is activated " +

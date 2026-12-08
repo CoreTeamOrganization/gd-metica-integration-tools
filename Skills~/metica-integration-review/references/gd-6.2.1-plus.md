@@ -15,10 +15,10 @@ The **Remote Metica switch** step moves it to the three-state `MainAdNetwork` (`
 - `RemoteConfigManager.PersistRemoteToggles` calls `PersistMainAdNetwork`, which stores what the
   fetched `AdsSettings`' `"MainAdNetwork"` string says (`"Unassigned"` / `"MAX"` / `"Metica"`, any
   casing; anything else refused with an error log). The SDK ships the old `"UseMetica"` code
-  itself, so the step asks here even on a brand-new game: **Keep both** (`"UseMetica"` still
-  read when `MainAdNetwork` isn't there, through `EarlierUseMetica`) or **Implement new**
-  (`MainAdNetwork` only), and **Parameter** or **JSON** for where the values are. Until both are
-  picked the SDK's own line stays. See `gd-5.3-5.5.md` for the states, the details and the logs.
+  itself, so the step shows **Keep both** (`"UseMetica"` still
+  read when `MainAdNetwork` isn't there, through `EarlierUseMetica`) or **New MainAdNetwork**
+  (`MainAdNetwork` only, the default) even on a brand-new game, and **Parameter** or **JSON** (the
+  default) for where the values are. See `gd-5.3-5.5.md` for the states, the details and the logs.
 - Every user starts `Unassigned` after the update (the bool is not carried over — by design).
 - **Patch** step, AdMob: as `gd-6.0-6.2.0.md` — the flag goes to `false` and the init handler through
   `ThreadDispatcher`. On 6.2.5 that handler reads `Time.realtimeSinceStartup`: run off the main
@@ -37,7 +37,7 @@ skipped (6.2.x has `Analytics.MeticaInitializer`).
   writer of the bool (if still present) doesn't fight it.
 - The key the game's Firebase uses is one this build reads: `"MainAdNetwork"` needs
   `PersistMainAdNetwork` in `RemoteConfigManager`; `"UseMetica"` needs the SDK's own line still
-  there, or `EarlierUseMetica` (Keep both). With Implement new, `"UseMetica"` is ignored.
+  there, or `EarlierUseMetica` (Keep both). With New MainAdNetwork, `"UseMetica"` is ignored.
 - 6.2.2+ ships its own copy of the analytics abstractions; `METICA_ANALYTICS` there is the SDK's
   business — don't flag it unless the abstractions are missing.
 - AdUnitsSettings Metica section: build target platform set.

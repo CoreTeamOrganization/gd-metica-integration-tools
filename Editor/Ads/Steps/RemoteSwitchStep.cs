@@ -13,7 +13,7 @@ namespace GameDistrict.MeticaIntegrationTools
     /// <para><b>Firebase MainAdNetwork</b> (the default): Firebase's "MainAdNetwork" (Unassigned /
     /// MAX / Metica) saved after each fetch — the MainAdNetwork enum and preference, the remote
     /// switch in RemoteConfigManager (<see cref="RemoteSwitchPatch"/>: its two dropdowns, Keep both
-    /// / Implement new and Parameter / JSON), RemoteConfiguration's empty field (JSON), and
+    /// / New MainAdNetwork and Parameter / JSON (the defaults: New MainAdNetwork, JSON)), RemoteConfiguration's empty field (JSON), and
     /// AdsManager reading MainAdNetwork.</para>
     ///
     /// <para><b>AB Assignment library</b>: Metica's package (com.abassignment.unity) decides from
@@ -42,9 +42,9 @@ namespace GameDistrict.MeticaIntegrationTools
             "a value that is none of the three is refused with an error log; without it nothing is saved. Metica only " +
             "for Metica — MAX and Unassigned both get AppLovin. This adds the MainAdNetwork enum and preference, the " +
             "switch in RemoteConfigManager, and AdsManager reading it. Remote value: a Parameter of its own, or a field " +
-            "of the AdsSettings JSON — always asked; with the JSON, RemoteConfiguration also gets an empty " +
-            "MainAdNetwork field. A project with the old code (it reads only \"UseMetica\") is asked Keep both or " +
-            "Implement new. AB Assignment library: Metica's package (" + ABAssignmentLibrary.PackageName + ") splits " +
+            "of the AdsSettings JSON (the default); with the JSON, RemoteConfiguration also gets an empty " +
+            "MainAdNetwork field. A project with the old code (it reads only \"UseMetica\") gets New MainAdNetwork " +
+            "unless Keep both is picked. AB Assignment library: Metica's package (" + ABAssignmentLibrary.PackageName + ") splits " +
             "devices into Metica / Baseline from the Firebase JSON parameter \"metica_assignment\" and keeps each " +
             "device's group; it sends its own events to Metica. This installs the package, writes " +
             "MeticaABAssignment.cs (Metica keys from MeticaConfiguration, every fetch reported, the group decided at " +
@@ -113,7 +113,7 @@ namespace GameDistrict.MeticaIntegrationTools
         /// <summary>"Decided by" as picked; null while it shows what the code has.</summary>
         private MeticaSplit? _split;
 
-        /// <summary>"Remote switch" — Keep both or Implement new — as picked; null while it shows what the code has.</summary>
+        /// <summary>"Remote switch" — Keep both or New MainAdNetwork — as picked; null: the default, or what the code has.</summary>
         private RemoteSwitchForm? _remoteSwitch;
 
         /// <summary>"Remote value" — Parameter or JSON — as picked; null while it shows what the code has.</summary>
@@ -348,7 +348,7 @@ namespace GameDistrict.MeticaIntegrationTools
         /// goes in together, or not at all. The library's package is the caller's
         /// (<see cref="ApplyWithPackage"/>).
         /// </summary>
-        /// <param name="remoteSwitch">Keep both or Implement new, as picked; null: as the code has it.</param>
+        /// <param name="remoteSwitch">Keep both or New MainAdNetwork, as picked; null: the default, or as the code has it.</param>
         /// <param name="remoteSource">Parameter or JSON, as picked; null: as the code has it.</param>
         /// <param name="split">Firebase MainAdNetwork or the AB Assignment library, as picked; null: as the code has it.</param>
         internal static List<string> ApplyPatches(RemoteSwitchForm? remoteSwitch, RemoteSwitchSource? remoteSource,

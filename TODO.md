@@ -51,6 +51,17 @@ cover all of the list below.
 - [ ] Standalone: Remote Switch window → update MeticaRemoteConfig.cs / MeticaAdsManager.cs → Set up → compiles;
       ShouldInitialize logs "from the AB Assignment library"; Remove MeticaABAssignment.cs → back to MainAdNetwork.
 
+### Ad-unit logs (patch step, GD SDK)
+
+- [ ] GD SDK 5.x game: Apply patches → the eleven AdMob / AppLovin ad-unit scripts get `using
+      Monetization.Runtime.Logger;` and the missing logs; compiles. On a device: "Rewarded ad loaded",
+      "Rewarded ad showing - Placement: …", "Rewarded revenue paid - AdUnit: …, Revenue: …, Network: …,
+      Placement: …" for MAX and AdMob, like the Metica lines.
+- [ ] GD SDK 6.x game: only the interstitial / rewarded revenue logs reworded (Placement added), the show
+      logs, AdMob rewarded's loaded log and AppLovin rewarded's new OnAdLoadedEvent handler; banner and
+      MRec unchanged. The modified-file check calls all eleven Patched.
+- [ ] Apply again: nothing changes; the step shows all patches in place.
+
 ### AdMob off the main thread (patch step, GD SDK)
 
 - [ ] GD SDK 6.x: Apply patches → AdNetworkAdmob has `RaiseAdEventsOnUnityMainThread = false; // Metica
@@ -81,10 +92,9 @@ cover all of the list below.
       one of Unassigned, MAX, Metica, MainAdNetwork stays …`, pref unchanged.
 - [ ] No MainAdNetwork in AdsSettings → "Remote AdsSettings has no MainAdNetwork, MainAdNetwork
       stays …", pref unchanged — also right after a fetch that had it, in the same session.
-- [ ] A first-time game (GD SDK 5.x – 6.2.0): only the **Remote value** dropdown, on "Pick one…";
-      the step says "Pick where the remote value is (Parameter or JSON (AdsSettings)) in Firebase…".
-      Apply with nothing picked: everything else patched, RemoteConfigManager untouched.
-      Pick JSON → Apply: `PersistMainAdNetwork(string adsSettings)`, nothing about UseMetica, no
+- [ ] A first-time game (GD SDK 5.x – 6.2.0): Decided by on **Firebase MainAdNetwork**, only the
+      **Remote value** dropdown, on **JSON (AdsSettings)**; the step lists what's missing, no "Pick…".
+      Apply with nothing touched = JSON: `PersistMainAdNetwork(string adsSettings)`, nothing about UseMetica, no
       UseMetica on RemoteConfiguration; `{"UseMetica":true}` in Firebase does nothing.
       Pick Parameter instead: `PersistMainAdNetwork()` reading the `MainAdNetwork` parameter.
 - [ ] Parameter, on device: Firebase parameter `MainAdNetwork` (String) = `Metica` → "Remote Switch
@@ -92,10 +102,9 @@ cover all of the list below.
       an in-app default for it doesn't count.
 - [ ] A game with old remote switch code — patched by the earlier tool (the game integrated on
       2026-11-16 has the form with logs), or stock GD SDK 6.2.1+: the step says "Old remote switch
-      code found… Pick Keep both or Implement new, and where the remote value is…", and shows both
-      dropdowns with their one-line summaries. Apply with only one picked, or none: everything else
-      is patched, RemoteConfigManager untouched, the step still asks.
-- [ ] Pick **Implement new** (+ JSON or Parameter) → Apply: PersistRemoteToggles is the two lines,
+      code found" as missing, and shows both dropdowns on **New MainAdNetwork** and **JSON (AdsSettings)**
+      with their one-line summaries. Apply with nothing touched writes New MainAdNetwork + JSON.
+- [ ] **New MainAdNetwork** (+ JSON or Parameter) → Apply: PersistRemoteToggles is the two lines,
       PersistMainAdNetwork added, no EarlierUseMetica; it compiles; lines the game added in
       PersistRemoteToggles stay; the step notes "Remote switch: MainAdNetwork only — from the …".
 - [ ] Pick **Keep both** + JSON → Apply: the same plus the `EarlierUseMetica` line and method; it
@@ -106,7 +115,7 @@ cover all of the list below.
 - [ ] Converting, on a done step: both dropdowns still there, showing what the code has. Change
       Remote value JSON → Parameter → the step says "Convert the remote switch: JSON (AdsSettings) →
       Parameter. Apply the remote switch to convert…"; Apply converts it and it compiles; set it back to JSON →
-      converts back. The same for Keep both ↔ Implement new, and both at once.
+      converts back. The same for Keep both ↔ New MainAdNetwork, and both at once.
 - [ ] A PersistMainAdNetwork edited by hand + a conversion picked: Apply reports "isn't converted",
       the file is unchanged.
 - [ ] JSON: RemoteConfiguration has `public string MainAdNetwork;` with its tooltip (after
@@ -125,8 +134,8 @@ cover all of the list below.
 - [ ] Split steps, GD SDK 5.x: after the patch step AdsManager has the Metica network with
       `var useMetica = false; // … Remote Metica switch …` and compiles; the switch step turns it into
       the MainAdNetwork read and adds GameData.
-- [ ] Split steps, 6.2.1+: the patch step leaves AdsManager alone; the switch step asks Keep both /
-      Implement new and moves AdsManager to MainAdNetwork.
+- [ ] Split steps, 6.2.1+: the patch step leaves AdsManager alone; the switch step shows Keep both /
+      New MainAdNetwork (on New MainAdNetwork) and moves AdsManager to MainAdNetwork.
 - [ ] Remote Switch window, stock GD SDK 6.0.x / 6.2.0 / 6.2.1+ (no Ads integration): the dropdowns
       show at once (no Prepare); Apply → git diff only MonetizationPreferences, RemoteConfigManager,
       AdsManager (+ RemoteConfiguration for JSON, SDKConfiguration on 6.0–6.2.0); compiles. On a
@@ -140,7 +149,7 @@ cover all of the list below.
       `using Firebase.RemoteConfig;` and logs "Remote switch stored: MainAdNetwork = …".
 - [ ] From the bool preference (GD SDK 6.2.1+, the first tool patch): every user starts Unassigned.
 - [ ] Compare with original GD SDK: RemoteConfigManager / RemoteConfiguration show as the tool's
-      on all four (Keep both / Implement new × Parameter / JSON).
+      on all four (Keep both / New MainAdNetwork × Parameter / JSON).
 - [ ] GD SDK 6.0–6.2.0: Remote Metica switch writes the MainAdNetwork read and a GameData event.
 - [ ] Standalone: at ads init, once per session, `[Metica] MainAdNetwork = Metica from saved pref →
       Metica this session` (`Unassigned` / `MAX` → AppLovin), from the patched init too.

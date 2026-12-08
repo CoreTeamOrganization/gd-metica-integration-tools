@@ -51,7 +51,7 @@ used MAX's ad info.
     still, `MonetizationPreferences.UseMetica.Set(...)`). Fine for a game whose Firebase uses
     `UseMetica`, but it ignores `"MainAdNetwork"`. You can't see the game's Firebase, so report it
     as a **warning**: this build only understands `"UseMetica": true / false`; the Remote Metica switch step
-    offers Keep both or Implement new (and Parameter or JSON) to move it.
+    offers Keep both or New MainAdNetwork (and Parameter or JSON) to move it.
 - `AdsManager`: builds `metica = new AdNetworkController({MeticaInterstitial, MeticaRewarded,
   MeticaBanner, MeticaMRec}, new AdNetworkMetica(), adUnits.Metica)`, reads `MainAdNetwork` once,
   `useMetica = mainAdNetwork == "Metica"`, `adNetworks = useMetica ? {metica, admob} :
@@ -64,6 +64,11 @@ used MAX's ad info.
   and any other handler that gives the reward (on close, on an `…Reward…` event). A direct call there
   is an **error**: the reward runs off the main thread and can crash or be lost. 5.x ships the flag
   false and the reward dispatched; a game may have changed either.
+- Ad-unit logs: the AdMob and AppLovin ad-unit scripts (`AdmobRewarded`, `ApplovinInterstitial`, …)
+  log in the loaded callback, the show function and the revenue callback; the revenue log reads
+  `<Ad type> revenue paid - AdUnit: …, Revenue: …, Network: …` (`, Placement: …` for interstitial and
+  rewarded), like the Metica units. A missing one is a **warning** (QA can't read that ad's revenue),
+  not an error. `ApplovinRewarded` has a `Rewarded_OnAdLoadedEvent` that only logs — expected.
 - `ConsentManager`: Metica consent via `AddAndUpdateConsentService` (in `AdNetworkMetica`).
 - Remove SDK menu lists the Metica folders.
 

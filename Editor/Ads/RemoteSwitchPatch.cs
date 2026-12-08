@@ -59,7 +59,7 @@ namespace GameDistrict.MeticaIntegrationTools
     /// "MainAdNetwork" isn't there (a game already live on it keeps working); <i>Implement
     /// new</i> reads "MainAdNetwork" only.</para>
     ///
-    /// <para>Once in place, either can be converted: Keep both ↔ Implement new, and Parameter ↔
+    /// <para>Once in place, either can be converted: Keep both ↔ New MainAdNetwork, and Parameter ↔
     /// JSON. Everything goes through <see cref="SourcePatcher"/>, so it runs on disk or in memory
     /// alike.</para>
     /// </summary>
@@ -68,13 +68,13 @@ namespace GameDistrict.MeticaIntegrationTools
         // ── The options, as the step shows them ────────────────────────────────
 
         public const string KeepBothLabel = "Keep both";
-        public const string NewLabel = "Implement new";
+        public const string NewLabel = "New MainAdNetwork";
 
         public const string KeepBothSummary =
             "Keep both: reads MainAdNetwork, and uses the old UseMetica when it's missing. For a game already live on UseMetica.";
 
         public const string NewSummary =
-            "Implement new: reads only MainAdNetwork. Switch Firebase to MainAdNetwork, and keep UseMetica there while older builds are live.";
+            "New MainAdNetwork: reads only MainAdNetwork. Switch Firebase to MainAdNetwork, and keep UseMetica there while older builds are live.";
 
         public const string ParameterLabel = "Parameter";
         public const string JsonLabel = "JSON (AdsSettings)";
@@ -89,45 +89,53 @@ namespace GameDistrict.MeticaIntegrationTools
 
         public static string Label(RemoteSwitchSource source) => source == RemoteSwitchSource.Parameter ? ParameterLabel : JsonLabel;
 
+        // ── Defaults: what an unpicked dropdown means while the switch isn't written yet ──
+
+        /// <summary>"Remote switch" on a project with the old code: MainAdNetwork only.</summary>
+        public const RemoteSwitchForm DefaultForm = RemoteSwitchForm.New;
+
+        /// <summary>"Remote value" before the tool's switch is in place: the AdsSettings JSON.</summary>
+        public const RemoteSwitchSource DefaultSource = RemoteSwitchSource.Json;
+
+        /// <summary>
+        /// The pick, or — on a project with the old code, where the keys still have to be chosen —
+        /// <see cref="DefaultForm"/>. Null otherwise: as the code has it (a new switch is MainAdNetwork only).
+        /// </summary>
+        internal static RemoteSwitchForm? WithDefault(RemoteSwitchForm? picked) =>
+            picked ?? (Form() == RemoteSwitchForm.Old ? DefaultForm : (RemoteSwitchForm?)null);
+
+        /// <summary>The pick, or <see cref="DefaultSource"/> while the tool's switch isn't in place; null otherwise.</summary>
+        internal static RemoteSwitchSource? WithDefault(RemoteSwitchSource? picked) =>
+            picked ?? (Source() == null ? DefaultSource : (RemoteSwitchSource?)null);
+
         // ── The two dropdowns: the Remote Metica switch step's and the Remote Switch window's ──
 
         /// <summary>
-        /// "Remote switch" — Keep both or Implement new — once there is UseMetica code (the old
+        /// "Remote switch" — Keep both or New MainAdNetwork — once there is UseMetica code (the old
         /// code, or the tool's switch); a project where the switch was never integrated reads
         /// MainAdNetwork only, with no question. "Remote value" — Parameter or JSON — always.
-        /// Before the switch is written they start on "Pick one…"; once it is in place they show
-        /// what it is, and picking the other converts it. Null picks mean "as the code has it".
+        /// Before the switch is written they start on the defaults (<see cref="DefaultForm"/>,
+        /// <see cref="DefaultSource"/>); once it is in place they show what it is, and picking the
+        /// other converts it. Null picks mean "the default, or as the code has it".
         /// </summary>
         internal static IEnumerable<StepChoice> Choices(RemoteSwitchForm? pickedForm, RemoteSwitchSource? pickedSource,
             Action<RemoteSwitchForm?> pickForm, Action<RemoteSwitchSource?> pickSource)
         {
-            const string pickOne = "Pick one…";
+            pickedForm = WithDefault(pickedForm);
+            pickedSource = WithDefault(pickedSource);
             var form = Form();
             var source = Source();
             const string formCaption = KeepBothSummary + "\n" + NewSummary;
             const string sourceCaption = ParameterSummary + "\n" + JsonSummary;
 
-            if (form == RemoteSwitchForm.Old)
-                yield return new StepChoice("Remote switch",
-                    new[] { pickOne, KeepBothLabel, NewLabel },
-                    pickedForm == RemoteSwitchForm.Both ? 1 : pickedForm == RemoteSwitchForm.New ? 2 : 0,
-                    index => pickForm(index == 1 ? RemoteSwitchForm.Both : index == 2 ? RemoteSwitchForm.New : (RemoteSwitchForm?)null),
-                    formCaption);
-            else if (form != RemoteSwitchForm.None)
+            if (form != RemoteSwitchForm.None)
                 yield return new StepChoice("Remote switch",
                     new[] { KeepBothLabel, NewLabel },
                     (pickedForm ?? form) == RemoteSwitchForm.Both ? 0 : 1,
                     index => pickForm(index == 0 ? RemoteSwitchForm.Both : RemoteSwitchForm.New),
                     formCaption);
 
-            if (source == null)
-                yield return new StepChoice("Remote value",
-                    new[] { pickOne, ParameterLabel, JsonLabel },
-                    pickedSource == RemoteSwitchSource.Parameter ? 1 : pickedSource == RemoteSwitchSource.Json ? 2 : 0,
-                    index => pickSource(index == 1 ? RemoteSwitchSource.Parameter : index == 2 ? RemoteSwitchSource.Json : (RemoteSwitchSource?)null),
-                    sourceCaption);
-            else
-                yield return new StepChoice("Remote value",
+            yield return new StepChoice("Remote value",
                     new[] { ParameterLabel, JsonLabel },
                     (pickedSource ?? source) == RemoteSwitchSource.Parameter ? 0 : 1,
                     index => pickSource(index == 0 ? RemoteSwitchSource.Parameter : RemoteSwitchSource.Json),
@@ -140,6 +148,8 @@ namespace GameDistrict.MeticaIntegrationTools
         /// </summary>
         internal static string Todo(RemoteSwitchForm? pickedForm, RemoteSwitchSource? pickedSource, string action)
         {
+            pickedForm = WithDefault(pickedForm);
+            pickedSource = WithDefault(pickedSource);
             const string where = "where the remote value is (" + ParameterLabel + " or " + JsonLabel + ")";
             const string which = KeepBothLabel + " or " + NewLabel;
             var form = Form();
@@ -170,6 +180,8 @@ namespace GameDistrict.MeticaIntegrationTools
         /// <summary>True when what has to be asked is picked, so Apply would write the switch.</summary>
         internal static bool Picked(RemoteSwitchForm? pickedForm, RemoteSwitchSource? pickedSource)
         {
+            pickedForm = WithDefault(pickedForm);
+            pickedSource = WithDefault(pickedSource);
             switch (Form())
             {
                 case RemoteSwitchForm.None: return pickedSource != null;
@@ -421,6 +433,8 @@ namespace GameDistrict.MeticaIntegrationTools
         /// </summary>
         public static List<string> Missing(RemoteSwitchForm? pickedForm, RemoteSwitchSource? pickedSource)
         {
+            pickedForm = WithDefault(pickedForm);
+            pickedSource = WithDefault(pickedSource);
             var missing = new List<string>();
             var form = Form();
 
@@ -479,6 +493,8 @@ namespace GameDistrict.MeticaIntegrationTools
         /// </summary>
         public static void Apply(List<string> log, RemoteSwitchForm? targetForm, RemoteSwitchSource? targetSource)
         {
+            targetForm = WithDefault(targetForm);
+            targetSource = WithDefault(targetSource);
             var form = Form();
 
             // Nothing goes in, the subscription included, until there is something to call.

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Ads integration, GD SDK, "Patch the existing SDK files": **load, show and revenue logs in the AdMob
+  and AppLovin ad-unit scripts** (AdmobInterstitial / Rewarded / Banner / CollapsibleBanner / MRec /
+  AppOpen, ApplovinInterstitial / Rewarded / Banner / MRec / Appopen). A log goes in only where the
+  loaded callback, show function or revenue callback has none. The revenue log has the Metica units'
+  form, `<Ad type> revenue paid - AdUnit: …, Revenue: …, Network: …` plus `, Placement: …` for
+  interstitial and rewarded, built from what the callback passes to AdRevenueInfo; one in another form
+  (6.x's interstitial and rewarded have no placement) is reworded. AppLovin rewarded gets an
+  `OnAdLoadedEvent` handler that only logs. The eleven scripts join the modified-file check. Checked on
+  every stock release, 5.0.0–6.2.5, and on six local games: complete after one run, a second run
+  changes nothing.
+- Remote Metica switch: **the dropdowns start on defaults** — Decided by **Firebase MainAdNetwork**,
+  Remote switch **New MainAdNetwork** (was "Implement new"; asked only where old UseMetica code is
+  found), Remote value **JSON (AdsSettings)** — so Apply works with nothing picked; "Pick one…" is
+  gone. The same in the Remote Switch window (custom SDK games too).
 - **Metica's AB Assignment library** as a second way to decide Metica or MAX, one per game: **Decided by**
   — Firebase MainAdNetwork (the default) or AB Assignment library — in the Remote Metica switch step and the
   Remote Switch window; picking the other converts it. GD SDK: the package (`com.abassignment.unity`, pinned in
