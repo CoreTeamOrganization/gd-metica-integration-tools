@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- **Metica's AB Assignment library** as a second way to decide Metica or MAX, one per game: **Decided by**
+  — Firebase MainAdNetwork (the default) or AB Assignment library — in the Remote Metica switch step and the
+  Remote Switch window; picking the other converts it. GD SDK: the package (`com.abassignment.unity`, pinned in
+  `MeticaTargetVersion.asset`, 2.3.0) through Package Manager, `MeticaABAssignment.cs` next to the SDK's Metica
+  code (Initialize with MeticaConfiguration's keys, every fetch reported, the group at ads init, MAX given the
+  user id Metica gets and the id linked with ReportCustomId, the ads-init outcome reported), AdsManager's pick as
+  one line, and interstitial / rewarded placements tagged with the group. Preferences and RemoteConfigManager
+  are left alone. Standalone: the window sets it up; `MeticaRemoteConfig` gets `ExternalSwitch` /
+  `PlacementTagger` hooks and `MeticaAdsManager` tags its placements (both templates updated), and the fetch
+  handler gets a `ReportRemoteConfig` line. Checked on every stock release, 5.0.0–6.2.5: fresh, converted from
+  MainAdNetwork and back (identical to the MainAdNetwork result), idempotent, and the modified-file check
+  calls it patched; both runtime files compile against the library.
+- Ads integration, GD SDK, "Patch the existing SDK files": **AdMob events off the Unity main thread**.
+  `AdNetworkAdmob`'s `MobileAds.RaiseAdEventsOnUnityMainThread = true` (6.x) becomes `false` (5.x
+  already has it), and the init handler it then gets off the main thread is queued onto
+  ThreadDispatcher (6.2.5's reads `Time.realtimeSinceStartup`, which would throw). In `AdmobRewarded`,
+  every call of the reward callback (and of a dismissed one a game added) that an AdMob event reaches
+  goes through `ThreadDispatcher.Enqueue` — the `Show` handler and any other handler giving the reward
+  (on close, an `…Reward…` event, a lambda); a handler the tool can't follow is listed to check by hand.
+  Stock AdMob code already dispatches, so stock 5.x is unchanged and 6.x changes only in
+  `AdNetworkAdmob`. Both files join the modified-file check.
+- Ads integration, GD SDK: **everything about the remote switch moved into the "Remote Metica switch"
+  step**, on every version — the `MainAdNetwork` enum and preference, the switch in RemoteConfigManager
+  (its Parameter / JSON and Keep both / Implement new dropdowns), RemoteConfiguration's field, and
+  AdsManager reading `MainAdNetwork` with the GameData event and the log (in place of v5's placeholder,
+  the 6.0–6.2.0 build-time flag, or the 6.2.1+ `UseMetica` bool). "Patch the existing SDK files" keeps
+  the Metica plumbing only; on v5 it writes the Metica network with AppLovin still chosen, so each step
+  compiles on its own, and on 6.x it no longer touches AdsManager (it used to add only a `using` there,
+  leaving the switch half done on 6.0–6.2.0 when the next step was skipped). The switch goes in whole
+  or not at all. The Remote Switch window runs the same step, so its separate Prepare is gone. The
+  final files are unchanged: checked on every stock release, 5.0.0–6.2.5, for all four switch forms.
+- Gradle row: Unity's bundled Gradle now passes when it is 8.6 or newer (Unity 6 bundles 8.13); it was
+  always red on the bundled Gradle.
+- Metica SDK step: files a game put inside an old Metica SDK folder (analytics abstractions, or anything a
+  Metica release doesn't have) are listed, and removal asks first: **Move to Assets** (into one new
+  "Moved from MeticaSdk" folder, GUIDs kept) or **Delete with old SDK**.
+- Metica ad units: only the formats the Applovin section has an ID for (of Interstitial, Rewarded, Banner,
+  MRec) are copied and checked — a game without MRec no longer shows Metica fields as empty.
 - Remote switch, JSON (AdsSettings): `RemoteConfiguration` gets an empty `MainAdNetwork` string field,
   so `DefaultRemoteSettings` and Firebase → Remote → ClipboardJson carry the key. Left empty (its
   tooltip says so): the in-app `AdsSettings` must not change a device. Converting to Parameter removes

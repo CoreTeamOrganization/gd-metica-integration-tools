@@ -43,7 +43,8 @@ namespace GameDistrict.MeticaIntegrationTools
             "are the MAX ad unit IDs — copying the Applovin section is exactly right. Metica has no " +
             "App-Open unit, so App-Open ads keep coming from Admob: only Interstitial, Rewarded, Banner and MRec are " +
             "copied — App-Open, or any other format the game added, is left out (and taken out if an earlier copy " +
-            "put it there). On GD SDK 6, which keeps an Android and an iOS value for each, only the build " +
+            "put it there). Of the four, only those the Applovin section has an ID for are copied and checked — " +
+            "a game without MRec needs no Metica MRec. On GD SDK 6, which keeps an Android and an iOS value for each, only the build " +
             "target's platform is copied and checked; Metica's other-platform values are left as they are. " +
             "The per-game Metica API Key and App ID " +
             "are different values and live in MeticaSettings.";
@@ -91,9 +92,21 @@ namespace GameDistrict.MeticaIntegrationTools
                 if (string.IsNullOrWhiteSpace(value))
                     empty.Add(label);
 
-            foreach (var (formatValue, formatName) in RequiredFormats)
+            // Only the formats the Applovin section has (with an ID for the build target) are
+            // asked of Metica — a game without MRec, say, has no MRec to copy.
+            var applovinUnits = serialized.FindProperty("Applovin")?.FindPropertyRelative("AdUnitsInfo");
+            var notInApplovin = new List<string>();
+            var expected = 0;
+            foreach (var (_, formatName) in RequiredFormats)
             {
-                var entry = FindEntry(units, formatValue);
+                if (applovinUnits != null && !HasId(FindEntry(applovinUnits, formatName)))
+                {
+                    notInApplovin.Add(formatName);
+                    continue;
+                }
+
+                expected++;
+                var entry = FindEntry(units, formatName);
                 if (entry == null)
                 {
                     empty.Add($"{formatName} unit");
@@ -104,6 +117,8 @@ namespace GameDistrict.MeticaIntegrationTools
                     if (string.IsNullOrWhiteSpace(id))
                         empty.Add($"{formatName} {label}");
             }
+            if (notInApplovin.Count > 0)
+                result.Note($"Not in Applovin, so not copied: {string.Join(", ", notInApplovin)}");
 
             // Formats Metica doesn't serve — App-Open, from a copy made before they were left out.
             for (var i = 0; i < units.arraySize; i++)
@@ -115,7 +130,7 @@ namespace GameDistrict.MeticaIntegrationTools
 
             if (empty.Count == 0)
             {
-                if (result.Problems.Count == 0) result.Note("App Key and 4 ad units set");
+                if (result.Problems.Count == 0) result.Note($"App Key and {expected} ad unit{(expected == 1 ? "" : "s")} set");
                 return result.Seal();
             }
 
@@ -161,11 +176,13 @@ namespace GameDistrict.MeticaIntegrationTools
             var unitsField = networkType.GetField("AdUnitsInfo", flags);
             var previousUnits = unitsField?.GetValue(previous) as Array;
             var skipped = new List<string>();
+            var notInApplovin = new List<string>();
             if (unitsField?.GetValue(value) is Array units)
             {
                 var elementType = units.GetType().GetElementType();
                 var adType = elementType?.GetField("AdType", flags);
                 var otherId = perPlatform ? elementType?.GetField(other, flags) : null;
+                var ownId = elementType?.GetField(perPlatform ? Platform : "AdUnitId", flags);
                 var kept = new List<object>();
                 foreach (var unit in units)   // each a boxed copy of the AdUnitIdInfo struct
                 {
@@ -176,8 +193,18 @@ namespace GameDistrict.MeticaIntegrationTools
                         continue;
                     }
 
-                    if (otherId != null)
-                        otherId.SetValue(unit, PreviousId(previousUnits, adType, otherId, format) ?? string.Empty);
+                    var previousOther = otherId == null ? null : PreviousId(previousUnits, adType, otherId, format);
+
+                    // A format Applovin has no ID for isn't copied — unless Metica already holds
+                    // the other platform's ID for it, which stays.
+                    if (ownId != null && string.IsNullOrWhiteSpace(ownId.GetValue(unit) as string)
+                        && string.IsNullOrWhiteSpace(previousOther))
+                    {
+                        if (format != null) notInApplovin.Add(format);
+                        continue;
+                    }
+
+                    if (otherId != null) otherId.SetValue(unit, previousOther ?? string.Empty);
                     kept.Add(unit);
                 }
 
@@ -196,7 +223,10 @@ namespace GameDistrict.MeticaIntegrationTools
                 (perPlatform ? $" ({Platform} only — the build target)" : string.Empty) +
                 (skipped.Count > 0
                     ? $" — left out {string.Join(", ", skipped.Distinct())}: Metica serves only Interstitial, Rewarded, Banner and MRec."
-                    : "."));
+                    : ".") +
+                (notInApplovin.Count > 0
+                    ? $" No Applovin ID for {string.Join(", ", notInApplovin.Distinct())}, so not copied."
+                    : ""));
         }
 
         internal override IEnumerable<StepControl> Controls(VerifyResult result)
@@ -273,16 +303,20 @@ namespace GameDistrict.MeticaIntegrationTools
             return index >= 0 && index < type.enumNames.Length ? type.enumNames[index] : null;
         }
 
-        private static SerializedProperty FindEntry(SerializedProperty units, int adFormatValue)
+        /// <summary>The entry for the format, matched by AdType name; null when there is none.</summary>
+        private static SerializedProperty FindEntry(SerializedProperty units, string formatName)
         {
             for (var i = 0; i < units.arraySize; i++)
             {
                 var entry = units.GetArrayElementAtIndex(i);
-                var type = entry.FindPropertyRelative("AdType");
-                if (type != null && type.enumValueIndex == adFormatValue) return entry;
+                if (FormatName(entry) == formatName) return entry;
             }
 
             return null;
         }
+
+        /// <summary>The entry is there and has an ad unit ID for the build target.</summary>
+        private static bool HasId(SerializedProperty entry) =>
+            entry != null && ReadAdUnitIds(entry).Any(id => !string.IsNullOrWhiteSpace(id.value));
     }
 }

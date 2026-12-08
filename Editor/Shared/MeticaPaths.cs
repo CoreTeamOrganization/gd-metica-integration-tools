@@ -109,6 +109,7 @@ namespace GameDistrict.MeticaIntegrationTools
         public static string AdNetworkController => Combine(RuntimeScripts, "Ads/Core/AdNetworkController.cs");
         public static string IAdNetworkService => Combine(RuntimeScripts, "Ads/Core/IAdNetworkService.cs");
         public static string AdNetworkAdmob => Combine(RuntimeScripts, "Ads/Admob/AdNetworkAdmob.cs");
+        public static string AdmobRewarded => Combine(RuntimeScripts, "Ads/Admob/AdmobRewarded.cs");
         public static string AdNetworkAppLovin => Combine(RuntimeScripts, "Ads/Applovin/AdNetworkAppLovin.cs");
         public static string InitializeOnLoad => Combine(RuntimeScripts, "MonetizationInitializeOnLoad.cs");
         public static string LoggerTag => Combine(RuntimeScripts, "Logger/Tag.cs");

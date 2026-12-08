@@ -23,3 +23,7 @@ classes differ. Read that file first; the differences:
 Banner model (5.0.2+): `AdsManager.BannerStatus` + `AdsManager.ShowBanner()` on load, as in
 5.3. Confirm `BannerStatus` is a field `AdsManager.ShowBanner` / `HideBanner` really set in
 this project.
+
+## With the AB Assignment library
+
+As in `gd-5.3-5.5.md` ("With the AB Assignment library").

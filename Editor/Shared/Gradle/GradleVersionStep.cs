@@ -58,12 +58,16 @@ namespace GameDistrict.MeticaIntegrationTools
                 return result.Seal();
             }
 
+            // Unity's bundled Gradle: fine when it is new enough (Unity 6 bundles 8.x).
             if (string.IsNullOrEmpty(custom))
             {
                 var bundled = BundledVersion();
-                result.Problem(bundled == null
-                    ? $"Using Unity's bundled Gradle — needs {Required}+."
-                    : $"Using Unity's bundled Gradle {bundled} — needs {Required}+.");
+                if (bundled == null)
+                    result.Problem($"Using Unity's bundled Gradle — needs {Required}+.");
+                else if (bundled < Required)
+                    result.Problem($"Using Unity's bundled Gradle {bundled} — needs {Required}+.");
+                else
+                    result.Note($"Unity's bundled Gradle {bundled}");
                 return result.Seal();
             }
 

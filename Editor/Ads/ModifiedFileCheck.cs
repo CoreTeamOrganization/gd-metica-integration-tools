@@ -200,20 +200,25 @@ namespace GameDistrict.MeticaIntegrationTools
             return states;
         }
 
-        /// <summary><paramref name="files"/> patched in memory, once per form of the remote switch.</summary>
+        /// <summary>
+        /// <paramref name="files"/> patched in memory, once per form of the MainAdNetwork switch
+        /// and once with the AB Assignment library.
+        /// </summary>
         internal static List<Dictionary<string, string>> PatchVariants(Dictionary<string, string> files) =>
-            MeticaPatchSet.RemoteSwitches.Select(variant => PatchInMemory(files, variant.form, variant.source)).ToList();
+            MeticaPatchSet.RemoteSwitches.Select(variant => PatchInMemory(files, variant.form, variant.source))
+                .Append(PatchInMemory(files, RemoteSwitchForm.New, RemoteSwitchSource.Json, MeticaSplit.ABAssignment))
+                .ToList();
 
         /// <summary>Runs every patch on copies of <paramref name="files"/> in memory.</summary>
         internal static Dictionary<string, string> PatchInMemory(Dictionary<string, string> files,
-            RemoteSwitchForm remoteSwitch, RemoteSwitchSource remoteSource)
+            RemoteSwitchForm remoteSwitch, RemoteSwitchSource remoteSource, MeticaSplit split = MeticaSplit.MainAdNetwork)
         {
             var memory = files
                 .Where(file => file.Value != null)
                 .ToDictionary(file => MeticaPaths.Combine(MeticaPaths.GDRoot, file.Key), file => file.Value);
 
             using (SourcePatcher.InMemory(memory))
-                MeticaPatchSet.ApplyAll(remoteSwitch, remoteSource);
+                MeticaPatchSet.ApplyAll(remoteSwitch, remoteSource, split);
 
             return files.Keys.ToDictionary(path => path,
                 path => memory.TryGetValue(MeticaPaths.Combine(MeticaPaths.GDRoot, path), out var text) ? text : null);

@@ -21,7 +21,7 @@ used MAX's ad info.
   fetch-complete event calls `PersistMainAdNetwork`. That reads `"MainAdNetwork"` — a **string**,
   one of the `MainAdNetwork` enum's names (`"Unassigned"`, `"MAX"`, `"Metica"`), matched ignoring
   case and outer spaces — and stores the enum's own spelling, logging `Remote Switch saved: … as
-  pref`. Where it reads it from was picked in the patch step (**Remote value**):
+  pref`. Where it reads it from was picked in the Remote Metica switch step (**Remote value**):
   - **JSON**: `PersistMainAdNetwork(GetRemoteValue<string>(REMOTE_KEY).Value)` reads it out of the
     fetched `AdsSettings` JSON.
   - **Parameter**: `PersistMainAdNetwork()` reads the Firebase parameter `MainAdNetwork`
@@ -50,13 +50,20 @@ used MAX's ad info.
   - **Old**: `PersistRemoteToggles` has the lines inline and reads only `UseMetica` (or, earlier
     still, `MonetizationPreferences.UseMetica.Set(...)`). Fine for a game whose Firebase uses
     `UseMetica`, but it ignores `"MainAdNetwork"`. You can't see the game's Firebase, so report it
-    as a **warning**: this build only understands `"UseMetica": true / false`; the patch step
+    as a **warning**: this build only understands `"UseMetica": true / false`; the Remote Metica switch step
     offers Keep both or Implement new (and Parameter or JSON) to move it.
 - `AdsManager`: builds `metica = new AdNetworkController({MeticaInterstitial, MeticaRewarded,
   MeticaBanner, MeticaMRec}, new AdNetworkMetica(), adUnits.Metica)`, reads `MainAdNetwork` once,
   `useMetica = mainAdNetwork == "Metica"`, `adNetworks = useMetica ? {metica, admob} :
-  {applovin, admob}`, logs `Using … as main AdNetwork (…)`, sends `GameData { MainAdNetwork }`.
+  {applovin, admob}`, logs `Using … as main AdNetwork (…)`, sends `GameData { MainAdNetwork }`. Still `var useMetica = false; // … Remote Metica switch …`
+  there means the Remote Metica switch step never ran: every user gets AppLovin — an **error**.
 - `AdjustAnalyticsNetwork.GetAdSource`: `AdPlatforms.METICA => "applovin_max_sdk"`.
+- AdMob off the Unity main thread: `AdNetworkAdmob` has `MobileAds.RaiseAdEventsOnUnityMainThread
+  = false`, and every place in `AdmobRewarded` that calls the reward callback (or a dismissed one the
+  game added) from an AdMob event does it inside `ThreadDispatcher.Enqueue` — the `Show` handler,
+  and any other handler that gives the reward (on close, on an `…Reward…` event). A direct call there
+  is an **error**: the reward runs off the main thread and can crash or be lost. 5.x ships the flag
+  false and the reward dispatched; a game may have changed either.
 - `ConsentManager`: Metica consent via `AddAndUpdateConsentService` (in `AdNetworkMetica`).
 - Remove SDK menu lists the Metica folders.
 
@@ -83,3 +90,22 @@ used MAX's ad info.
   analytics around show calls — check they treat Metica like AppLovin.
 - Before 5.3.6 the fetch event is `OnFetchComplete` (no arguments); after, `OnFetchCompleteWithSuccess`.
   The `PersistRemoteToggles` subscription must be on the one this game raises.
+
+## With the AB Assignment library (instead of MainAdNetwork)
+
+Picked in the Remote Metica switch step ("Decided by"). Then `AdsManager` picks with
+`var useMetica = MeticaABAssignment.StartAds(out var mainAdNetwork);` (no MainAdNetwork read), and
+`ShowInterstitial` / `ShowRewarded` start with `placementName = MeticaABAssignment.TagPlacement(placementName);`.
+Check:
+
+- `com.abassignment.unity` in `Packages/manifest.json`, and `Runtime/Scripts/Ads/Metica/MeticaABAssignment.cs`
+  is the tool's (Initialize with MeticaConfiguration's keys, `ReportCustomId(SystemInfo.deviceUniqueIdentifier, …)`,
+  a `RemoteConfigManager` fetch subscription, `StartAds`, `TagPlacement`). A missing file or package → **blocker**
+  (it doesn't compile, or nothing decides).
+- Nothing else picks the network: no `MonetizationPreferences.MainAdNetwork` / `UseMetica` read deciding ads, no
+  game code calling `MaxSdk.SetUserId` (the file sets it on the MAX route) → **error** if found.
+- `metica_assignment` is not added to remote-config defaults (`AddOrUpdateValue` / `SetDefaultsAsync`) → **error**
+  if it is: only server values may count.
+- GD SDK 6.0.x gives Metica no user id → **warning** (Metica-route revenue can't be joined to the group).
+- A leftover `MeticaABAssignment.cs` while `AdsManager` reads MainAdNetwork → **error** (it keeps sending
+  AB Assignment events for a split that isn't used).

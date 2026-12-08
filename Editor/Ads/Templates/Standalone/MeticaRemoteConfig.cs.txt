@@ -55,6 +55,22 @@ namespace MeticaIntegration
             _logged = false;
         }
 
+        /// <summary>
+        /// Decides in place of the stored value, when set: whether Metica runs this session, and
+        /// the network to report ("Unassigned", "MAX" or "Metica"). MeticaABAssignment.cs —
+        /// written only for a game that uses Metica's AB Assignment library — sets it at app start.
+        /// </summary>
+        public delegate bool Switch(out string mainAdNetwork);
+
+        /// <summary>See <see cref="Switch"/>. Null: the stored MainAdNetwork decides.</summary>
+        public static Switch ExternalSwitch;
+
+        /// <summary>Puts the AB group in front of a placement, when set (MeticaABAssignment.cs). Null: unchanged.</summary>
+        public static Func<string, string> PlacementTagger;
+
+        /// <summary>The placement as ad calls and revenue events should carry it — tagged with the AB group when the library is in.</summary>
+        public static string TagPlacement(string placement) => PlacementTagger != null ? PlacementTagger(placement) : placement;
+
         /// <summary>True once remote config has said anything on this device — an explicit Unassigned included.</summary>
         public static bool HasStoredValue => PlayerPrefs.HasKey(Key);
 
@@ -183,10 +199,16 @@ namespace MeticaIntegration
         {
             bool useMetica;
             string reported;
+            var external = false;
             if (config == null || !config.UseRemoteSwitch)
             {
                 useMetica = true;
                 reported = Metica;
+            }
+            else if (ExternalSwitch != null)
+            {
+                useMetica = ExternalSwitch(out reported);
+                external = true;
             }
             else
             {
@@ -200,7 +222,7 @@ namespace MeticaIntegration
             if (!_logged)
             {
                 _logged = true;
-                MeticaAdsLog.LogWarning($"MainAdNetwork = {MainAdNetwork} from saved pref → " +
+                MeticaAdsLog.LogWarning((external ? $"MainAdNetwork = {reported} from the AB Assignment library → " : $"MainAdNetwork = {MainAdNetwork} from saved pref → ") +
                                         (useMetica ? "Metica" : "AppLovin") + " this session" +
                                         (config == null || !config.UseRemoteSwitch ? " (remote switch off: Metica always)" : ""));
             }

@@ -9,18 +9,19 @@ using static GameDistrict.MeticaIntegrationTools.MeticaIntegrationWindow;
 namespace GameDistrict.MeticaIntegrationTools
 {
     /// <summary>
-    /// The remote switch on its own, without walking the Ads integration: Firebase's
-    /// "MainAdNetwork" (Unassigned / MAX / Metica) saved as the device's main ad network.
+    /// The remote switch on its own, without walking the Ads integration: what decides each
+    /// device's ad network — Firebase's "MainAdNetwork" (Unassigned / MAX / Metica), or Metica's
+    /// AB Assignment library ("metica_assignment"). One per game ("Decided by").
     ///
-    /// <para><b>GD SDK games:</b> the same two dropdowns and patch as the "Patch the existing SDK
-    /// files" step (<see cref="RemoteSwitchPatch"/>), so it writes, converts and keeps the switch
-    /// exactly as the step would — and nothing else. It needs what the step adds around the switch
-    /// (the MainAdNetwork preference, AdsManager reading it). On GD SDK 6.x, which has Metica but
-    /// not those, Prepare adds just them; anywhere else it says so and changes nothing.</para>
+    /// <para><b>GD SDK games:</b> the Ads integration's "Remote Metica switch" step
+    /// (<see cref="RemoteSwitchStep"/>) — the same dropdowns and the very same edits — and
+    /// nothing else. It needs the Metica network in AdsManager (stock on 6.x; on v5 the Ads
+    /// integration's patch step); without it, it says so and changes nothing.</para>
     ///
-    /// <para><b>Custom SDK games:</b> the game's own fetch code calls MeticaRemoteConfig, and the
-    /// tool never edits it. This brings MeticaRemoteConfig.cs up to the tool's version (after a
-    /// confirm, with a backup) and gives the line to paste into the fetch handler.</para>
+    /// <para><b>Custom SDK games:</b> the game's own fetch code calls MeticaRemoteConfig (or,
+    /// with the library, MeticaABAssignment), and the tool never edits it. This brings the
+    /// runtime files up to the tool's version (after a confirm, with a backup), sets up the
+    /// library when picked, and gives the lines to paste into the fetch handler.</para>
     /// </summary>
     public sealed class RemoteSwitchWindow : EditorWindow
     {
@@ -29,10 +30,12 @@ namespace GameDistrict.MeticaIntegrationTools
         private static string UiRoot => MeticaPaths.ToolRoot + "/Editor/UI";
 
         // GD SDK: the dropdowns as picked; null while they show what the code has.
+        private MeticaSplit? _split;
         private RemoteSwitchForm? _form;
         private RemoteSwitchSource? _source;
 
-        // Custom SDK: what the snippet is for.
+        // Custom SDK: what the snippet is for. -1: as the project has it.
+        [SerializeField] private int _customSplit = -1;
         [SerializeField] private int _customSource = -1;
         [SerializeField] private bool _customKeepBoth;
 
@@ -60,17 +63,20 @@ namespace GameDistrict.MeticaIntegrationTools
         {
             if (!MeticaPaths.HasGDSdk)
                 return MeticaPaths.FileExists(RemoteConfigPath)
-                    ? ("Custom SDK — MeticaRemoteConfig and the lines for your fetch handler", true)
+                    ? (ABAssignmentLibrary.StandaloneWritten
+                        ? "Custom SDK — decided by the AB Assignment library"
+                        : "Custom SDK — MeticaRemoteConfig and the lines for your fetch handler", true)
                     : ("Custom SDK — needs the Metica ads runtime first (Ads integration)", false);
 
             var sdk = "GD Monetization SDK " + (GdSdkVersion.Reported() is string v ? v + " " : "");
-            if (PatchCoreFilesStep.RemoteSwitchBlocker() == null)
-                return (sdk + "— remote switch: " + RemoteSwitchPatch.Describe().TrimEnd('.'), true);
+            if (RemoteSwitchStep.Blocker() != null)
+                return (sdk + "— needs the Ads integration's patch step first", false);
 
-            var prep = PatchCoreFilesStep.RemoteSwitchPrep();
-            return prep != null && prep.Count > 0
-                ? (sdk + "— Prepare first, then the switch", true)
-                : (sdk + "— needs the Ads integration first", false);
+            var complete = RemoteSwitchStep.Missing(null, null).Count == 0;
+            var library = ABAssignmentPatch.Current() == MeticaSplit.ABAssignment;
+            return (sdk + "— remote switch: " + (complete
+                ? RemoteSwitchStep.Describe().TrimEnd('.')
+                : !library && RemoteSwitchPatch.Form() == RemoteSwitchForm.None ? "not in place yet" : "not complete — open to finish"), true);
         }
 
         public void CreateGUI()
@@ -96,8 +102,9 @@ namespace GameDistrict.MeticaIntegrationTools
 
             var head = El();
             head.Add(Text("Remote switch", "mi-title"));
-            head.Add(Text("Firebase picks each user's ad network: MainAdNetwork = Unassigned, MAX or Metica. " +
-                          "Only the remote switch and what it needs — nothing else in the project changes.", "mi-summary"));
+            head.Add(Text("What decides each user's ad network: Firebase MainAdNetwork (Unassigned, MAX or Metica), or " +
+                          "Metica's AB Assignment library. Only the switch and what it needs — nothing else in the project changes.",
+                "mi-summary"));
             _content.Add(head);
 
             try
@@ -117,14 +124,7 @@ namespace GameDistrict.MeticaIntegrationTools
 
         private void BuildGdSdk()
         {
-            var blocker = PatchCoreFilesStep.RemoteSwitchBlocker();
-            var prep = blocker == null ? null : PatchCoreFilesStep.RemoteSwitchPrep();
-            if (prep != null && prep.Count > 0)
-            {
-                BuildPrepare(prep);
-                return;
-            }
-
+            var blocker = RemoteSwitchStep.Blocker();
             if (blocker != null)
             {
                 _content.Add(Box("mi-warning", MiIcon.Kind.Error, blocker));
@@ -132,123 +132,97 @@ namespace GameDistrict.MeticaIntegrationTools
                 return;
             }
 
-            _content.Add(Line("Now: " + RemoteSwitchPatch.Describe()));
+            _content.Add(Line("Now: " + RemoteSwitchStep.Describe()));
 
             var controls = El("mi-controls");
-            foreach (var choice in RemoteSwitchPatch.Choices(_form, _source, form => _form = form, source => _source = source))
+            foreach (var choice in RemoteSwitchStep.Choices(_split, _form, _source,
+                         split => _split = split, form => _form = form, source => _source = source))
                 controls.Add(Choice(choice));
             _content.Add(controls);
 
-            var todo = RemoteSwitchPatch.Todo(_form, _source, "Apply");
-            var missing = RemoteSwitchPatch.Missing(_form, _source);
+            var library = (_split ?? ABAssignmentPatch.Current()) == MeticaSplit.ABAssignment;
+            var todo = RemoteSwitchStep.Todo(_split, _form, _source, "Apply");
+            var missing = RemoteSwitchStep.Missing(_form, _source, _split);
+            var picked = RemoteSwitchStep.Picked(_split, _form, _source);
+
+            if (library)
+                foreach (var copy in ABAssignmentLibrary.ExtraNewtonsoft())
+                    _content.Add(Box("mi-warning", MiIcon.Kind.Error,
+                        $"Remove {copy}: the AB Assignment library uses Unity's Newtonsoft package, and a second copy " +
+                        "makes Unity report a duplicate assembly."));
 
             if (todo != null)
                 _content.Add(Box("mi-warning", MiIcon.Kind.Error, todo));
             else if (missing.Count == 0)
                 _content.Add(Box("mi-success", MiIcon.Kind.Check, "Remote switch in place."));
 
-            if (missing.Count > 0 && RemoteSwitchPatch.Picked(_form, _source))
+            if (missing.Count > 0 && picked)
             {
                 var list = El();
                 foreach (var what in missing) list.Add(Text("• " + what, "mi-caption"));
                 _content.Add(list);
+                _content.Add(Text(library
+                    ? $"Apply adds {ABAssignmentLibrary.PackageName} {ABAssignmentLibrary.TargetVersion} (Package Manager — needs git), " +
+                      "writes MeticaABAssignment.cs next to the SDK's Metica code, and edits AdsManager.cs (the pick and two " +
+                      "placement tags; SDKConfiguration.cs on 6.0–6.2.0) — originals are backed up to MeticaIntegrationBackups/."
+                    : "Apply edits only MonetizationPreferences.cs, RemoteConfigManager.cs, AdsManager.cs, and " +
+                      "RemoteConfiguration.cs (JSON) / SDKConfiguration.cs (6.0–6.2.0) — originals are backed up to " +
+                      "MeticaIntegrationBackups/. Every user starts Unassigned (AppLovin) until a fetch carrying the " +
+                      "switch lands; it applies from the next launch.", "mi-caption"));
             }
 
             var buttons = El("mi-row");
             var apply = IconTextButton(MiIcon.Kind.Check, "Apply", ApplyGdSdk, "mi-btn--primary");
-            apply.SetEnabled(missing.Count > 0 && RemoteSwitchPatch.Picked(_form, _source));
+            apply.SetEnabled((missing.Count > 0 || todo != null) && picked);
             buttons.Add(apply);
             buttons.Add(OpenIntegrationButton());
             _content.Add(buttons);
 
             ShowLastLog();
 
-            _content.Add(Text("Check on a device: the logs show \"Remote Switch saved: Metica as pref\" after the fetch, " +
-                              "then \"Using Metica as main AdNetwork (Metica)\" at ads init.", "mi-caption"));
-        }
-
-        /// <summary>
-        /// GD SDK 6.x without the Ads integration's patches: the switch would save MainAdNetwork
-        /// with nothing to read it. Prepare adds just that — the preference, its enum, and
-        /// AdsManager reading it — then the dropdowns show.
-        /// </summary>
-        private void BuildPrepare(List<string> prep)
-        {
-            var legacy = RemoteSwitchStep.LegacyFlag() != null;
-            _content.Add(Line($"GD Monetization SDK {GdSdkVersion.Reported()} picks the network " +
-                              (legacy ? "with a build-time flag" : "from the old UseMetica bool") +
-                              ". The switch saves MainAdNetwork, so first this project needs:"));
-
-            var list = El();
-            foreach (var what in prep) list.Add(Text("• " + what, "mi-caption"));
-            _content.Add(list);
-
-            _content.Add(Text("Prepare makes only these edits, the same as the Ads integration's — in MonetizationPreferences.cs " +
-                              "and AdsManager.cs" + (legacy ? ", and SDKConfiguration.cs" : "") +
-                              "; originals are backed up to MeticaIntegrationBackups/. Every user starts Unassigned (AppLovin) " +
-                              "until a fetch carrying the switch lands, and it applies from the next launch.", "mi-caption"));
-
-            var buttons = El("mi-row");
-            buttons.Add(IconTextButton(MiIcon.Kind.Check, "Prepare", PrepareGdSdk, "mi-btn--primary"));
-            buttons.Add(OpenIntegrationButton());
-            _content.Add(buttons);
-
-            ShowLastLog();
-        }
-
-        private void PrepareGdSdk()
-        {
-            NextTick(() =>
-            {
-                var log = new List<string>();
-                try
-                {
-                    log = PatchCoreFilesStep.PrepareRemoteSwitch();
-                }
-                catch (Exception e)
-                {
-                    Debug.LogException(e);
-                    log.Add("Failed — see the Console: " + e.Message);
-                }
-
-                MeticaIntegrationLog.Record(LogTitle + " — prepare", log);
-                AssetDatabase.Refresh();
-                Finish(log);
-            });
+            _content.Add(Text(library
+                ? $"In Firebase: the JSON parameter \"{ABAssignmentLibrary.RemoteKey}\", e.g. {ABAssignmentLibrary.FirebaseExample} " +
+                  $"(no in-app default; setup and its CLI: {ABAssignmentLibrary.Repository}). Check on a device: " +
+                  "\"AB Assignment: group metica, route Metica…\" at ads init, then \"Using Metica as main AdNetwork (Metica)\"; " +
+                  "the library's own lines start with [ABAssignment]."
+                : "Check on a device: the logs show \"Remote Switch saved: Metica as pref\" after the fetch, " +
+                  "then \"Using Metica as main AdNetwork (Metica)\" at ads init.", "mi-caption"));
         }
 
         private void ApplyGdSdk()
         {
+            var split = _split;
             var form = _form;
             var source = _source;
             NextTick(() =>
             {
-                var log = new List<string>();
                 try
                 {
-                    RemoteSwitchPatch.Apply(log, form, source);
+                    RemoteSwitchStep.ApplyWithPackage(split, form, source, LogTitle, log =>
+                    {
+                        AssetDatabase.Refresh();
+                        Finish(log);
+                    });
                 }
                 catch (Exception e)
                 {
                     Debug.LogException(e);
-                    log.Add("Failed — see the Console: " + e.Message);
+                    Finish(new List<string> { "Failed — see the Console: " + e.Message });
                 }
-
-                MeticaIntegrationLog.Record(LogTitle, log);
-                AssetDatabase.Refresh();
-                Finish(log);
             });
         }
 
         // ── Custom SDK ─────────────────────────────────────────────────────────
 
         private static string RemoteConfigPath => MeticaPaths.StandaloneRoot + "/MeticaRemoteConfig.cs";
+        private static string AdsManagerPath => MeticaPaths.StandaloneRoot + "/MeticaAdsManager.cs";
         private const string RemoteConfigTemplate = "Standalone/MeticaRemoteConfig.cs.txt";
+        private const string AdsManagerTemplate = "Standalone/MeticaAdsManager.cs.txt";
 
         private void BuildCustomSdk()
         {
-            _content.Add(Line("No GD SDK here: your own fetch code calls MeticaRemoteConfig. The tool keeps " +
-                              "MeticaRemoteConfig.cs up to date and gives you the line to paste."));
+            _content.Add(Line("No GD SDK here: your own fetch code reports to the Metica runtime. The tool keeps the " +
+                              "runtime files up to date and gives you the lines to paste."));
 
             if (!MeticaPaths.FileExists(RemoteConfigPath))
             {
@@ -258,24 +232,59 @@ namespace GameDistrict.MeticaIntegrationTools
                 return;
             }
 
-            // 1. MeticaRemoteConfig.cs, as this tool writes it.
-            var template = TemplateText();
-            if (template == null)
-                _content.Add(Box("mi-warning", MiIcon.Kind.Error, "This tool's MeticaRemoteConfig template is missing."));
-            else if (FileText.Same(File.ReadAllText(MeticaPaths.ToAbsolute(RemoteConfigPath)), template))
-                _content.Add(Box("mi-success", MiIcon.Kind.Check, "MeticaRemoteConfig.cs is up to date."));
+            var hasLibrary = ABAssignmentLibrary.StandaloneWritten;
+            var library = _customSplit < 0 ? hasLibrary : _customSplit == 1;
+
+            var controls = El("mi-controls");
+            controls.Add(Choice(new StepChoice("Decided by",
+                new[] { ABAssignmentLibrary.MainAdNetworkLabel, ABAssignmentLibrary.LibraryLabel },
+                library ? 1 : 0,
+                index => _customSplit = index,
+                ABAssignmentLibrary.MainAdNetworkSummary + "\n" + ABAssignmentLibrary.Summary)));
+            _content.Add(controls);
+
+            // 1. The runtime files, as this tool writes them.
+            UpToDate(RemoteConfigPath, RemoteConfigTemplate, "MeticaRemoteConfig.cs");
+            if (library) UpToDate(AdsManagerPath, AdsManagerTemplate, "MeticaAdsManager.cs");
+
+            if (library) BuildCustomLibrary(hasLibrary);
+            else BuildCustomMainAdNetwork(hasLibrary);
+        }
+
+        /// <summary>The file is this tool's version, or a box saying so with an Update button.</summary>
+        private void UpToDate(string path, string template, string name)
+        {
+            var text = TemplateText(template);
+            if (text == null)
+                _content.Add(Box("mi-warning", MiIcon.Kind.Error, $"This tool's {name} template is missing."));
+            else if (!MeticaPaths.FileExists(path))
+                _content.Add(Box("mi-warning", MiIcon.Kind.Error, $"No {path} — write the Metica ads runtime first (Ads integration)."));
+            else if (FileText.Same(File.ReadAllText(MeticaPaths.ToAbsolute(path)), text))
+                _content.Add(Box("mi-success", MiIcon.Kind.Check, $"{name} is up to date."));
             else
             {
-                _content.Add(Box("mi-warning", MiIcon.Kind.Error,
-                    "MeticaRemoteConfig.cs isn't this tool's version — older, or edited by hand."));
+                _content.Add(Box("mi-warning", MiIcon.Kind.Error, $"{name} isn't this tool's version — older, or edited by hand."));
                 var update = El("mi-row");
-                update.Add(IconTextButton(MiIcon.Kind.Refresh, "Update MeticaRemoteConfig.cs", UpdateRemoteConfig, "mi-btn--primary"));
+                update.Add(IconTextButton(MiIcon.Kind.Refresh, $"Update {name}", () => UpdateFile(path, template, name), "mi-btn--primary"));
                 _content.Add(update);
+            }
+        }
+
+        private void BuildCustomMainAdNetwork(bool hasLibrary)
+        {
+            if (hasLibrary)
+            {
+                _content.Add(Box("mi-warning", MiIcon.Kind.Error,
+                    $"{ABAssignmentLibrary.StandalonePath} is there, so the AB Assignment library decides. Remove it to go back " +
+                    "to MainAdNetwork, and the library's report line from your fetch handler."));
+                var row = El("mi-row");
+                row.Add(IconTextButton(MiIcon.Kind.Trash, "Remove MeticaABAssignment.cs", RemoveStandaloneLibrary, "mi-btn--primary"));
+                _content.Add(row);
             }
 
             ShowLastLog();
 
-            // 2. The line for the game's fetch handler.
+            // The line for the game's fetch handler.
             var controls = El("mi-controls");
             controls.Add(Choice(new StepChoice("Remote value",
                 new[] { "Pick one…", RemoteSwitchPatch.ParameterLabel, RemoteSwitchPatch.JsonLabel },
@@ -293,13 +302,88 @@ namespace GameDistrict.MeticaIntegrationTools
 
             if (_customSource < 0) return;
 
-            var snippet = Snippet((RemoteSwitchSource)_customSource, _customKeepBoth);
-            _content.Add(Line("Paste into your Remote Config fetch handler, after the fetch is activated " +
-                              "(Firebase shown — needs using Firebase.RemoteConfig;)." +
-                              (_customSource == (int)RemoteSwitchSource.Json
-                                  ? " ApplyAdsSettings also reads the old UseMetica key when MainAdNetwork is missing. " +
-                                    "Use your own parameter name if it isn't AdsSettings."
-                                  : "")));
+            AddSnippet(Snippet((RemoteSwitchSource)_customSource, _customKeepBoth),
+                "Paste into your Remote Config fetch handler, after the fetch is activated " +
+                "(Firebase shown — needs using Firebase.RemoteConfig;)." +
+                (_customSource == (int)RemoteSwitchSource.Json
+                    ? " ApplyAdsSettings also reads the old UseMetica key when MainAdNetwork is missing. " +
+                      "Use your own parameter name if it isn't AdsSettings."
+                    : ""));
+
+            _content.Add(Text("Check on a device: \"Remote switch stored: MainAdNetwork = Metica\" after the fetch, " +
+                              "then \"MainAdNetwork = Metica from saved pref → Metica this session\" at ads init.", "mi-caption"));
+        }
+
+        private void BuildCustomLibrary(bool hasLibrary)
+        {
+            foreach (var copy in ABAssignmentLibrary.ExtraNewtonsoft())
+                _content.Add(Box("mi-warning", MiIcon.Kind.Error,
+                    $"Remove {copy}: the AB Assignment library uses Unity's Newtonsoft package, and a second copy makes Unity " +
+                    "report a duplicate assembly."));
+
+            // MeticaABAssignment.cs plugs into these two — it can't compile against older copies.
+            var hooksIn = MeticaPaths.FileExists(RemoteConfigPath)
+                          && File.ReadAllText(MeticaPaths.ToAbsolute(RemoteConfigPath)).Contains("ExternalSwitch");
+            var package = ABAssignmentLibrary.PackageMissing();
+
+            if (package.Count == 0 && ABAssignmentLibrary.StandaloneCurrent)
+                _content.Add(Box("mi-success", MiIcon.Kind.Check,
+                    $"AB Assignment library in: {ABAssignmentLibrary.PackageName} {ABAssignmentLibrary.PinnedVersion}, " +
+                    "MeticaABAssignment.cs up to date."));
+            else
+            {
+                var list = El();
+                foreach (var what in package) list.Add(Text("• " + what, "mi-caption"));
+                if (!ABAssignmentLibrary.StandaloneCurrent)
+                    list.Add(Text(hasLibrary ? "• MeticaABAssignment.cs as this tool writes it" : "• MeticaABAssignment.cs", "mi-caption"));
+                _content.Add(list);
+
+                if (!hooksIn)
+                    _content.Add(Box("mi-warning", MiIcon.Kind.Error, "Update MeticaRemoteConfig.cs first (above) — " +
+                                                                     "MeticaABAssignment.cs plugs into it."));
+
+                var row = El("mi-row");
+                var setup = IconTextButton(MiIcon.Kind.Check, "Set up the AB Assignment library", SetUpStandaloneLibrary, "mi-btn--primary");
+                setup.SetEnabled(hooksIn);
+                row.Add(setup);
+                _content.Add(row);
+                _content.Add(Text($"Adds {ABAssignmentLibrary.PackageName} {ABAssignmentLibrary.TargetVersion} (Package Manager — " +
+                                  $"needs git) and writes {ABAssignmentLibrary.StandalonePath}. From then on " +
+                                  "MeticaRemoteConfig.ShouldInitialize asks the library instead of the stored MainAdNetwork — " +
+                                  "keep Use Remote Switch ticked in MeticaAdsConfig (unticked, Metica always runs and the " +
+                                  "library is never asked).",
+                    "mi-caption"));
+            }
+
+            ShowLastLog();
+
+            AddSnippet(LibrarySnippet,
+                "Paste into your Remote Config fetch handler (Firebase shown — needs using Firebase.RemoteConfig;): the " +
+                "success lines after the fetch is activated, before your other handlers; the other where the fetch fails.");
+
+            _content.Add(Text("Your part too: tag your own MAX calls — MaxSdk.ShowInterstitial(id, " +
+                              "MeticaIntegration.MeticaRemoteConfig.TagPlacement(placement)), the same for rewarded; " +
+                              "MeticaAdsManager tags Metica's. Call MeticaRemoteConfig.ShouldInitialize before MaxSdk.InitializeSdk " +
+                              "(the \"start Metica or MAX\" patch does), and set no other MAX user id.", "mi-caption"));
+            _content.Add(Text($"In Firebase: the JSON parameter \"{ABAssignmentLibrary.RemoteKey}\", e.g. " +
+                              $"{ABAssignmentLibrary.FirebaseExample} — no in-app default. Setup and its CLI: " +
+                              $"{ABAssignmentLibrary.Repository}. Check on a device: \"AB Assignment: group metica, route Metica…\" " +
+                              "at ads init; the library's own lines start with [ABAssignment].", "mi-caption"));
+        }
+
+        /// <summary>The lines for the game's fetch handler with the library. Only a value that came from the fetch counts.</summary>
+        internal const string LibrarySnippet =
+            "// Metica's AB Assignment library: every fetch, before your other handlers.\n" +
+            "var assignment = FirebaseRemoteConfig.DefaultInstance.GetValue(\"metica_assignment\");\n" +
+            "MeticaIntegration.MeticaABAssignment.ReportRemoteConfig(true,\n" +
+            "    assignment.Source == ValueSource.RemoteValue ? assignment.StringValue : null);\n" +
+            "\n" +
+            "// Where the fetch fails (or doesn't activate):\n" +
+            "MeticaIntegration.MeticaABAssignment.ReportRemoteConfig(false, null, \"fetch failed\");";
+
+        private void AddSnippet(string snippet, string intro)
+        {
+            _content.Add(Line(intro));
 
             var code = Text(snippet, "mi-code-box");
             code.selection.isSelectable = true;
@@ -313,9 +397,6 @@ namespace GameDistrict.MeticaIntegrationTools
                 ShowNotification(new GUIContent("Copied"));
             }, "mi-btn--secondary"));
             _content.Add(copy);
-
-            _content.Add(Text("Check on a device: \"Remote switch stored: MainAdNetwork = Metica\" after the fetch, " +
-                              "then \"MainAdNetwork = Metica from saved pref → Metica this session\" at ads init.", "mi-caption"));
         }
 
         /// <summary>The call for the game's fetch handler. Only a value that came from the fetch counts, not an in-app default.</summary>
@@ -344,19 +425,14 @@ namespace GameDistrict.MeticaIntegrationTools
                    "    MeticaIntegration.MeticaRemoteConfig.Apply(useMetica.BooleanValue);";
         }
 
-        private static string TemplateText()
-        {
-            if (MeticaPaths.TemplatesRoot == null) return null;
-            var path = MeticaPaths.ToAbsolute(MeticaPaths.TemplatesRoot + "/" + RemoteConfigTemplate);
-            return File.Exists(path) ? File.ReadAllText(path) : null;
-        }
+        private static string TemplateText(string name) => ABAssignmentLibrary.TemplateText(name);
 
-        private void UpdateRemoteConfig()
+        private void UpdateFile(string path, string template, string name)
         {
             NextTick(() =>
             {
-                if (!EditorUtility.DisplayDialog("Update MeticaRemoteConfig.cs",
-                        $"Replace {RemoteConfigPath} with this tool's version?\n\nChanges made to it by hand are lost; " +
+                if (!EditorUtility.DisplayDialog($"Update {name}",
+                        $"Replace {path} with this tool's version?\n\nChanges made to it by hand are lost; " +
                         "the current file is backed up to MeticaIntegrationBackups/ first.",
                         "Replace", "Cancel"))
                     return;
@@ -364,15 +440,15 @@ namespace GameDistrict.MeticaIntegrationTools
                 var log = new List<string>();
                 try
                 {
-                    var template = TemplateText();
-                    if (template == null)
+                    var text = TemplateText(template);
+                    if (text == null)
                     {
-                        log.Add("This tool's MeticaRemoteConfig template is missing.");
+                        log.Add($"This tool's {name} template is missing.");
                     }
                     else
                     {
-                        SourcePatcher.WriteWithBackup(RemoteConfigPath, template);
-                        log.Add($"Updated {RemoteConfigPath} to this tool's version (backup in MeticaIntegrationBackups/)");
+                        SourcePatcher.WriteWithBackup(path, text);
+                        log.Add($"Updated {path} to this tool's version (backup in MeticaIntegrationBackups/)");
                     }
                 }
                 catch (Exception e)
@@ -387,14 +463,79 @@ namespace GameDistrict.MeticaIntegrationTools
             });
         }
 
+        /// <summary>The package first (MeticaABAssignment.cs can't compile without it), then the file.</summary>
+        private void SetUpStandaloneLibrary()
+        {
+            NextTick(() =>
+            {
+                if (ABAssignmentLibrary.PackageMissing().Count > 0)
+                    ABAssignmentLibrary.Install(LogTitle, ok =>
+                    {
+                        var log = ok
+                            ? WriteStandaloneLibrary()
+                            : new List<string> { "MeticaABAssignment.cs not written: it needs the AB Assignment library to compile." };
+                        MeticaIntegrationLog.Record(LogTitle, log);
+                        AssetDatabase.Refresh();
+                        Finish(log);
+                    });
+                else
+                {
+                    var log = WriteStandaloneLibrary();
+                    MeticaIntegrationLog.Record(LogTitle, log);
+                    AssetDatabase.Refresh();
+                    Finish(log);
+                }
+            });
+        }
+
+        private static List<string> WriteStandaloneLibrary()
+        {
+            var log = new List<string>();
+            var text = TemplateText(ABAssignmentLibrary.StandaloneTemplate);
+            if (text == null)
+            {
+                log.Add("This tool's MeticaABAssignment template is missing.");
+                return log;
+            }
+
+            var existed = ABAssignmentLibrary.StandaloneWritten;
+            SourcePatcher.WriteWithBackup(ABAssignmentLibrary.StandalonePath, text);
+            log.Add(existed
+                ? $"Rewrote {ABAssignmentLibrary.StandalonePath} to this tool's version (backup in MeticaIntegrationBackups/)"
+                : $"Wrote {ABAssignmentLibrary.StandalonePath}");
+            return log;
+        }
+
+        private void RemoveStandaloneLibrary()
+        {
+            NextTick(() =>
+            {
+                if (!EditorUtility.DisplayDialog("Remove MeticaABAssignment.cs",
+                        $"Delete {ABAssignmentLibrary.StandalonePath}? MainAdNetwork decides again from the next build. It is " +
+                        "backed up to MeticaIntegrationBackups/ first; the package stays installed.", "Remove", "Cancel"))
+                    return;
+
+                var log = new List<string>();
+                if (SourcePatcher.Delete(ABAssignmentLibrary.StandalonePath))
+                    log.Add($"Removed {ABAssignmentLibrary.StandalonePath} (backup in MeticaIntegrationBackups/) — remove " +
+                            "MeticaABAssignment.ReportRemoteConfig from your fetch handler, and the package in Package Manager " +
+                            "if nothing else uses it.");
+                MeticaIntegrationLog.Record(LogTitle, log);
+                AssetDatabase.Refresh();
+                Finish(log);
+            });
+        }
+
         // ── Shared ─────────────────────────────────────────────────────────────
 
         private void Finish(List<string> log)
         {
             if (this == null) return;
             _lastLog = log;
+            _split = null;
             _form = null;
             _source = null;
+            _customSplit = -1;
             RefreshOpenWindows();
             Rebuild();
         }

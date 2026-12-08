@@ -142,7 +142,7 @@ fetch carries the switch, and takes effect the session after.
 
 **The switch in Firebase.** `"MainAdNetwork"`, a string with the same three words the app stores and
 reports — either a **parameter** of its own (type String), or a field of the **`AdsSettings` JSON**,
-as picked in the patch step (below):
+as picked in the Remote Metica switch step (below):
 
 | Firebase says | The device stores | Next session |
 |---|---|---|
@@ -157,21 +157,21 @@ as picked in the patch step (below):
   it: Firebase catches broken JSON, not a misspelt word.
 - A test: baseline `MAX`, variant `Metica`. Everyone else: nothing, or `Unassigned`.
 
-**The two dropdowns (GD SDK patch step).**
+**The two dropdowns (GD SDK: the Remote Metica switch step).**
 
 | Dropdown | Options | Asked |
 |---|---|---|
 | **Remote value** | **Parameter** — `MainAdNetwork` is a Firebase parameter of its own (String); with Keep both, `UseMetica` too (Boolean). **JSON (AdsSettings)** — they are fields of the `AdsSettings` JSON | Always, before the switch is written |
 | **Remote switch** | **Keep both** — reads `MainAdNetwork`, and the old `UseMetica` when it's missing (one more line and a small `EarlierUseMetica` method; with both, `MainAdNetwork` wins): for a game already live on `UseMetica`. **Implement new** — `MainAdNetwork` only: switch Firebase to it, and keep `UseMetica` there while older builds are live | Only where old remote switch code is found — it reads only `UseMetica`: this tool's earlier patch, GD SDK 6.2.1+'s own, or a game's own line setting that bool preference. A first-time integration gets Implement new |
 
-Nothing is decided from the code: until what is asked is picked, Apply patches does everything else
-and leaves the remote switch as it is. Lines a game added inside `PersistRemoteToggles` stay where
+Nothing is decided from the code: until what is asked is picked, the step changes nothing — the
+whole switch (preference, `RemoteConfigManager`, `AdsManager`) goes in together. Lines a game added inside `PersistRemoteToggles` stay where
 they are.
 
 **Converting.** Once the switch is in place, both dropdowns stay in the step and show what the code
 has. Pick the other option — Parameter ↔ JSON, Keep both ↔ Implement new, or both at once — and the
-step says `Convert the remote switch: JSON (AdsSettings) → Parameter. Apply patches to convert, or set
-the dropdown back.`; Apply patches converts it. A `PersistMainAdNetwork` changed by hand isn't converted
+step says `Convert the remote switch: JSON (AdsSettings) → Parameter. Apply the remote switch to
+convert, or set the dropdown back.`; Apply converts it. A `PersistMainAdNetwork` changed by hand isn't converted
 — it is reported, to change by hand. Switching Firebase over is up to the game: convert, ship, then
 move the value in Firebase (keep the old one too while older builds are live).
 
@@ -187,25 +187,21 @@ ClipboardJson** copies `"MainAdNetwork":""` — fill it in Firebase, not in the 
 `DefaultRemoteSettings` is the in-app `AdsSettings`, used when Firebase has none, and the switch
 doesn't check where `AdsSettings` came from — a value in the asset would be saved after every such
 fetch. Empty reads as "no MainAdNetwork", so nothing changes. Converting to **Parameter** removes the
-field; a JSON project patched before this shows it as missing, and Apply patches adds it.
+field; a JSON project patched before this shows it as missing, and Apply adds it.
 
 **The remote switch on its own.** The **Remote Switch** card on Home, **GameDistrict → Metica →
 Remote Switch…**, or **Remote switch…** in the window's ⋮ menu opens a small window for just this,
 without walking the Ads integration:
 
-- **GD SDK games:** the same two dropdowns and the same patch as the step — write, keep, or convert
-  the switch — and nothing else. It needs what the patch step puts around the switch (the
-  `MainAdNetwork` enum and preference, `AdsManager` reading it).
-  - **GD SDK 6.x without the Ads integration** (stock 6.0.0–6.2.5: Metica is there, but the network
-    comes from a build-time flag, or from the `UseMetica` bool on 6.2.1+): **Prepare** adds just
-    that — the preference and its enum, and `AdsManager` reading `MainAdNetwork` and sending it in
-    `GameData` (to Firebase, AppMetrica and Metica) — with the very edits the Ads integration
-    makes (on 6.0.0–6.2.0 also the dead `SDKConfiguration` flag goes). Then the dropdowns show.
-    Every user starts `Unassigned` (AppLovin) until a fetch carrying the switch lands; it applies
-    from the next launch. On 6.2.1+ the old `UseMetica` remote code is there, so the switch asks
-    **Keep both** or **Implement new** — Keep both while builds on `UseMetica` are live.
-  - Anywhere else without them (v5 before the Ads integration, an `AdsManager` the tool doesn't
-    know): it says which, and changes nothing.
+- **GD SDK games:** the Ads integration's **Remote Metica switch** step, on its own — the same two
+  dropdowns and the very same edits (the `MainAdNetwork` enum and preference, the switch in
+  `RemoteConfigManager`, `AdsManager` reading it and sending it in `GameData`), and nothing else.
+  So stock GD SDK 6.x (Metica already in, the network from a build-time flag or, on 6.2.1+, the
+  `UseMetica` bool) gets the switch without the rest of the Ads integration. Every user starts
+  `Unassigned` (AppLovin) until a fetch carrying the switch lands; it applies from the next launch.
+  It needs the Metica network in `AdsManager` — stock on 6.x; on v5 the Ads integration's patch
+  step — and an `AdsManager` the tool knows; otherwise it says why and changes nothing.
+- Both get **Decided by** too: the [AB Assignment library](#ab-assignment-library) instead of MainAdNetwork.
 - **Custom SDK games:** the game's own fetch code calls `MeticaRemoteConfig`, and the tool never
   edits it. The window brings `Assets/MeticaAds/MeticaRemoteConfig.cs` up to this tool's version
   (after a confirm, with a backup in `MeticaIntegrationBackups/`) and, for the picked **Remote value**
@@ -235,6 +231,69 @@ Standalone: `[Metica] MainAdNetwork = Metica from saved pref → Metica this ses
 Unity ignores them until you copy them in) next to a runbook for doing the whole standalone
 integration by hand.
 
+## AB Assignment library
+
+The other way to decide Metica or MAX: Metica's **AB Assignment** package
+(`com.abassignment.unity`, [meticalabs/ab-assignment-unity](https://github.com/meticalabs/ab-assignment-unity)).
+It splits devices into **Metica** and **Baseline** (MAX) from one Firebase JSON parameter,
+`metica_assignment` — `{"experiment_id":"<studio>_<game>-<YYYYMMDD>-50","metica_percentage":50,"enabled":true}`
+— keeps each device's group, and sends its own events (`upliftAssignment`, `upliftConfigFetch`,
+`upliftAdsInit`, `upliftCustomIdMapping`) straight to Metica. One per game: **Decided by** in the
+Remote Metica switch step (and the Remote Switch window) is **Firebase MainAdNetwork** (the default,
+above) or **AB Assignment library**; picking the other converts it.
+
+**GD SDK games** — Apply:
+
+- adds the package to `Packages/manifest.json` through Package Manager, pinned to the version in
+  `MeticaTargetVersion.asset` (**2.3.0** by default; needs git). The code waits for it: nothing
+  else changes if it can't be added;
+- writes `Runtime/Scripts/Ads/Metica/MeticaABAssignment.cs` (rewritten from the tool's template
+  whenever it differs, with a backup). At app start it calls `ABAssignment.Initialize` with the
+  Metica App ID / API Key of `MeticaConfiguration` (this platform's), links the user id both SDKs get
+  (`SystemInfo.deviceUniqueIdentifier`) with `ReportCustomId(…, "sdk_user_id")`, and reports every
+  `RemoteConfigManager` fetch (`OnFetchCompleteWithSuccess`; before 5.3.6 `OnFetchComplete`, success
+  only) — a value counts only when it came from the server;
+- makes `AdsManager` pick through it, one line:
+  `var useMetica = MeticaABAssignment.StartAds(out var mainAdNetwork);` — it decides the group,
+  gives MAX the same user id (`MaxSdk.SetUserId`, before MAX starts) on the MAX route, and reports
+  the network's start and outcome (MAX's init event; on the Metica route `AdNetworkMetica.GetUserGroup`,
+  `HOLDOUT_WITH_ERROR` as a forced holdout; `SkippedLowMemory` when the SDK skips MAX on 2 GB
+  devices). `mainAdNetwork` is the group as `Metica` / `MAX` (Baseline) / `Unassigned`, so the
+  `GameData` event and the log stay as they are. The pick replaces v5's placeholder, the build-time
+  flag (6.0.0–6.2.0) or the `UseMetica` bool (6.2.1+), like the MainAdNetwork read;
+- tags `AdsManager.ShowInterstitial` / `ShowRewarded`'s placement with the group first
+  (`metica|level_end`, `baseline|…`, `unassigned|…`) — unchanged before ads init. Banner and MREC
+  placements are not tagged.
+
+`MonetizationPreferences`, `RemoteConfigManager` and `RemoteConfiguration` are not touched; a
+MainAdNetwork switch already there stays, unused, so going back is one Apply. Going back to
+MainAdNetwork deletes `MeticaABAssignment.cs` and the tags (nothing of the library runs); the
+package stays installed. The modified-file check knows this form of `AdsManager` too.
+
+The step blocks on a `Newtonsoft.Json.dll` copy under `Assets` (the package uses Unity's Newtonsoft
+package — two copies are a duplicate assembly), and warns on GD SDK 6.0.x, which gives Metica no user
+id (Metica makes its own, so Metica-route revenue can't be joined to the group).
+
+**Standalone games** — in the Remote Switch window: **Set up the AB Assignment library** adds the
+package and writes `Assets/MeticaAds/MeticaABAssignment.cs`. It plugs into `MeticaRemoteConfig`
+(`ExternalSwitch`, `PlacementTagger` — update `MeticaRemoteConfig.cs` and `MeticaAdsManager.cs` from
+the window first): `ShouldInitialize` asks the library instead of the stored MainAdNetwork (keep
+**Use Remote Switch** ticked), and `MeticaAdsManager` tags Metica's placements. The game's part,
+shown with Copy: call `MeticaABAssignment.ReportRemoteConfig(true, value-or-null)` after every fetch
+(and `(false, null, "…")` when it fails), tag its own MAX calls with
+`MeticaRemoteConfig.TagPlacement(placement)`, call `ShouldInitialize` before `MaxSdk.InitializeSdk`,
+and set no other MAX user id. **Remove MeticaABAssignment.cs** goes back to MainAdNetwork.
+
+**In Firebase**: the `metica_assignment` parameter (JSON), no in-app default, and no other Firebase
+test deciding Metica. The library's CLI (`tools/` in its repo) builds, checks and publishes the value,
+and has `disable` / `enable` for the kill switch (`"enabled": false`: everyone on MAX, groups kept).
+A new value applies this session if it lands before ads init, else from the next.
+
+On device: `AB Assignment: group metica, route Metica, experiment "…", source remote_this_session`
+at ads init (tag SDK; standalone `[Metica] AB Assignment: …`), then `Using Metica as main AdNetwork
+(Metica)`; the library's own lines start with `[ABAssignment]` (`Sent 3 event(s) to Metica (HTTP 202,
+route ga)`).
+
 ## The steps
 
 | # | Step | What it does |
@@ -244,8 +303,8 @@ integration by hand.
 | 1 | Metica SDK | Downloads and imports the **pinned target version** from `meticalabs/metica-unity-package`. Any other Metica is removed first, wherever it is: another version in Assets, Metica v1 or 2.x from the Package Manager (`com.metica.unity` / `com.metica.sdk.unity`, also embedded), v1's `Assets/Metica/Data/MeticaSdkConfiguration.asset` — one dialog lists it all. `com.metica.analytics.abstractions` and this tool are never touched. A project already on it is left alone; any other version is **removed first**, since importing over it leaves the old files behind. Then resolves: External Dependency Manager's Force Resolve pulls every Android library the project's SDKs declare into `mainTemplate.gradle` (turning Custom Main Gradle Template on if needed), and the step only passes once all of them are there. **Enable iOS** also enables the xcframework for iOS |
 | 2 | Wrapper files | Writes `AdNetworkMetica` (plain `IAdNetworkService`), `MeticaInitializer` (callback-based init), the four ad units, `MeticaConfiguration`, `MeticaConsentSettings` |
 | – | Game additions to carry over | **Only when the game added lines to its AppLovin units**; optional. Compares each AppLovin unit with the original release, method by method (comments, whitespace, usings and Metica v1 code ignored), and lists every added line with where it goes in the Metica unit: show → show, hidden → hidden, reward → reward, revenue → revenue, loaded / failed → loaded / failed, displayed → `OnAdShowSuccess` (the handler and its subscription are added). A tick box per line, unticked; log lines tagged. Lines using MAX's ad info are adapted — `arg2.NetworkName` → `meticaAd.networkName`, a whole `AdInfo` → `MeticaMaxAdInfo.From(meticaAd)` (written next to the units when needed) — and go in with a TODO. A stock line the game edited, a line in a method or block the Metica unit lacks, or one using MAX-only names, is listed to add by hand. Every carried line is marked; the Metica units are backed up; the AppLovin and AdMob units are untouched. Passes when the ticked lines are in and nothing but logs is left; skip it when Metica needs none |
-| 3 | Patch the existing SDK files | Nine ads-layer edits: `AdPlatforms.METICA`, `Tag.Metica`, the settings resource path, `AdRevenueInfo.RevenuePayload`, `AdUnitsConfiguration.Metica`, the remote switch and the `MainAdNetwork` preference it feeds — `RemoteConfigManager.PersistMainAdNetwork`, called after every fetch, saves the remote `"MainAdNetwork"` (`"Unassigned"` / `"MAX"` / `"Metica"`, any casing; a value that is none of the three is refused with an error log; without it nothing is saved — see [the switch in Firebase](#reading-the-metica-vs-max-test-mainadnetwork)), read from a **Parameter** or the **AdsSettings JSON**, as picked in the step. A project that has the old remote switch code (it reads only `UseMetica`) also picks **Keep both** or **Implement new**; once in place, either dropdown converts it — the `AdsManager` network switch (reads it once at ads init, Metica only for `Metica`, and sends `GameData` { `MainAdNetwork` }); plus a `METICA` case in `AdjustAnalyticsNetwork.GetAdSource` (`"applovin_max_sdk"`), without which Adjust drops Metica revenue. `AdNetworkController`, `AdNetworkAdmob` and `AdNetworkAppLovin` are untouched |
-| 4 | Remote Metica switch | Points `AdsManager` at `MonetizationPreferences.MainAdNetwork` (and adds the `GameData` event) instead of the build-time flag on `SDKConfiguration`, and drops the dead field. Only v6.0.0–v6.2.0 need it; a no-op everywhere else |
+| 3 | Patch the existing SDK files | The Metica plumbing: `AdPlatforms.METICA`, `Tag.Metica`, the settings resource path, `AdRevenueInfo.RevenuePayload`, `AdUnitsConfiguration.Metica`, on v5 the Metica network in `AdsManager` (AppLovin still chosen until step 4 — 6.x ships it, and this step leaves its `AdsManager` alone), and a `METICA` case in `AdjustAnalyticsNetwork.GetAdSource` (`"applovin_max_sdk"`), without which Adjust drops Metica revenue. Nothing about which network serves a user — that is all step 4. And AdMob off the Unity main thread: `AdNetworkAdmob`'s `MobileAds.RaiseAdEventsOnUnityMainThread` goes to `false` (6.x ships `true`; 5.x already has `false`), and where the tool turned it off its `MobileAds.Initialize` handler is queued onto `ThreadDispatcher` (6.2.5's reads `Time.realtimeSinceStartup`, which throws off the main thread); in `AdmobRewarded` every call of the reward callback — and of a dismissed one a game added to `ShowRewarded` — that an AdMob event reaches (the `Show` handler, a close or `…Reward…` event handler, a lambda) goes inside `ThreadDispatcher.Enqueue` unless it already is. A reward handler it can't follow (it calls neither) is listed to check by hand. `AdNetworkController` and `AdNetworkAppLovin` are untouched |
+| 4 | Remote Metica switch | **Decided by**: Firebase MainAdNetwork or the [AB Assignment library](#ab-assignment-library) — one per game, picking the other converts it. With MainAdNetwork, everything about the switch, on every version, reviewed and committed on its own: the `MainAdNetwork` enum and preference; `RemoteConfigManager.PersistMainAdNetwork`, called after every fetch, saving the remote `"MainAdNetwork"` (`"Unassigned"` / `"MAX"` / `"Metica"`, any casing; a value that is none of the three is refused with an error log; without it nothing is saved — see [the switch in Firebase](#reading-the-metica-vs-max-test-mainadnetwork)), read from a **Parameter** or the **AdsSettings JSON**, as picked in the step (a project with the old `UseMetica` remote code also picks **Keep both** or **Implement new**; once in place, either dropdown converts it); and `AdsManager` reading it once at ads init — Metica only for `Metica` — and sending `GameData` { `MainAdNetwork` }, in place of v5's placeholder, the build-time flag on 6.0.0–6.2.0 (its dead `SDKConfiguration` field goes), or the `UseMetica` bool on 6.2.1+. Nothing changes until what has to be asked is picked |
 | 5 | Metica settings asset | Creates `MeticaSettings.asset` with the App ID and API Key typed into the step — Android, plus iOS when Enable iOS is on. Blank keys are a warning, never a block |
 | 6 | Metica ad units | Copies the Applovin App Key and the Interstitial, Rewarded, Banner and MRec ad unit IDs into the Metica section — Metica runs through MAX, so they are the same values. App-Open, and any other format, is left out (Metica serves only those four); one an earlier copy put there is flagged and taken out on the next copy. GD SDK 6 keeps Android and iOS values: only the build target's are copied and checked |
 | 7 | Finish up | Teaches the Remove SDK menu about Metica. The Metica on/off switch stays on remote config — there is no local override |
@@ -382,11 +441,11 @@ the tool ever writes. `IAsyncAdNetworkService` only existed because Metica shipp
 | Project | Has Metica | Has async | Metica switch | What it needs |
 |---|---|---|---|---|
 | v5.0.0 – v5.5.0 | no | no | — | the full install (steps 1–3, 5–8) |
-| v6.0.0 – v6.2.0 | yes | yes | build-time | the remote switch (step 4), and `MainAdNetwork` (patch step) |
-| v6.2.1 – v6.2.5 | yes | yes | remote (`UseMetica` bool) | `AdsManager` moved to `MainAdNetwork`, and the switch (patch step) |
+| v6.0.0 – v6.2.0 | yes | yes | build-time | the remote switch (step 4) |
+| v6.2.1 – v6.2.5 | yes | yes | remote (`UseMetica` bool) | the remote switch (step 4): `AdsManager` moved to `MainAdNetwork` |
 
-For only the remote switch on these, the **Remote Switch** window's **Prepare** does the
-`MainAdNetwork` part on its own (see "The remote switch on its own").
+For only the remote switch on these, the **Remote Switch** window runs step 4 on its own (see "The
+remote switch on its own").
 
 The tool's `MeticaInitializer` is for v5 only: the wrapper step skips it when the project
 already declares a `MeticaInitializer` (v6.2.x ships `Analytics.MeticaInitializer`) or has an
@@ -461,15 +520,16 @@ project and needs nothing from the package at runtime.
 ```
 AdsFlow.cs                   the two step lists (GD SDK / standalone)
 MeticaPatchSet.cs            every GD SDK edit, in step order (runs on disk or in memory)
+ABAssignmentLibrary.cs       Metica's AB Assignment library: the package, MeticaABAssignment.cs, AdsManager's pick and tags (GD SDK)
 RemoteSwitchPatch.cs         the remote switch in RemoteConfigManager: Keep both / Implement new × Parameter / JSON, and conversions;
-                             its two dropdowns, shared by the patch step and the Remote Switch window (UI/RemoteSwitchWindow.cs)
+                             its two dropdowns, shared by the Remote Metica switch step and the Remote Switch window (UI/RemoteSwitchWindow.cs)
 ModifiedFileCheck.cs         stock / patched / modified / missing, per patched file
 SdkCompare.cs                the whole GD SDK against its original release (Compare window)
 StockFiles.cs                reads Stock/ (the untouched GD SDK copies, every v5 and v6 release)
 Stock/                       exported by Tools~/ExportStockFiles.ps1, .txt so they never compile
 Steps/                       one file per step
 Review/                      the integration review: bundle, Claude Code run, result.json
-Templates/                   wrapper sources, .cs.txt so they never compile from here
+Templates/                   wrapper sources, .cs.txt so they never compile from here (ABAssignment/: the GD SDK's MeticaABAssignment)
 ```n
 The review skill lives at the package root, in `Skills~/metica-integration-review/` (`~` so
 Unity never imports it): `SKILL.md` plus `references/` — one file per scenario, a shared

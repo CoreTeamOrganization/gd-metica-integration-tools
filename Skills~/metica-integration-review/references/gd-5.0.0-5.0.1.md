@@ -46,3 +46,7 @@ which is where this release goes wrong.
    returns `isLoaded`) so it doesn't loop on itself.
 5. Compare with the game's own `ApplovinBanner` in this project — it is the behaviour that works
    today with this `AdsManager`. The Metica banner should do the same on load / fail / hide.
+
+## With the AB Assignment library
+
+As in `gd-5.3-5.5.md` ("With the AB Assignment library").

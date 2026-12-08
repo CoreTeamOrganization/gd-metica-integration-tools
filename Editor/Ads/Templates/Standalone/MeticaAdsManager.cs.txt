@@ -143,7 +143,8 @@ namespace MeticaIntegration
                 return;
             }
 
-            _interstitial.ShowInterstitial(placement, () => onClosed?.Invoke(true));
+            // With Metica's AB Assignment library in, the placement carries the group ("metica|…").
+            _interstitial.ShowInterstitial(MeticaRemoteConfig.TagPlacement(placement), () => onClosed?.Invoke(true));
         }
 
         // ── Rewarded ───────────────────────────────────────────────────────────
@@ -179,7 +180,7 @@ namespace MeticaIntegration
                 return;
             }
 
-            _rewarded.ShowRewarded(placement, () => onComplete?.Invoke(true), onClosed);
+            _rewarded.ShowRewarded(MeticaRemoteConfig.TagPlacement(placement), () => onComplete?.Invoke(true), onClosed);
         }
 
         // ── Banner ─────────────────────────────────────────────────────────────

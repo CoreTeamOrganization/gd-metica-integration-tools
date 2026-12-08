@@ -145,6 +145,14 @@ namespace GameDistrict.MeticaIntegrationTools
         {
             if (installs.Count == 0) return;
 
+            // Files a game put inside an old SDK folder (analytics abstractions, say) are asked
+            // about first: moved out to keep them, or deleted with the SDK.
+            var extras = installs
+                .Where(i => i.Kind == MeticaInstall.Source.Folder && i.Target.StartsWith("Assets/", StringComparison.Ordinal))
+                .SelectMany(i => Extras(i.Target))
+                .ToList();
+            if (extras.Count > 0 && !HandleExtras(extras, title)) return;
+
             var lines = new List<string>();
             foreach (var install in installs)
             {
@@ -178,6 +186,109 @@ namespace GameDistrict.MeticaIntegrationTools
                 if (installs.Any(i => i.Target.StartsWith("Packages/", StringComparison.Ordinal))) Client.Resolve();
                 done?.Invoke();
             });
+        }
+
+        // ── Files that aren't the SDK's ────────────────────────────────────────
+
+        /// <summary>What a Metica SDK release has at the top of its folder.</summary>
+        private static readonly string[] SdkLayout =
+        {
+            "Editor", "Plugins", "Runtime", "Tests", "Samples", "Samples~", "Documentation~",
+            "package.json", "README.md", "CHANGELOG.md", "LICENSE.md", "LICENSE", "Third Party Notices.md"
+        };
+
+        private const string AbstractionsNamespace = "namespace Metica.Analytics.Abstractions";
+
+        /// <summary>
+        /// What a game added inside an SDK folder under Assets, as project paths (folders end in
+        /// "/"): anything at the top that a Metica release doesn't have; and, deeper, a folder
+        /// holding an assembly that isn't Metica's own (one not named "Metica…", or the analytics
+        /// abstractions), or a script in the Metica.Analytics.Abstractions namespace.
+        /// </summary>
+        internal static List<string> Extras(string projectFolder)
+        {
+            var root = MeticaPaths.ToAbsolute(projectFolder);
+            var found = new List<string>();
+            if (root == null || !Directory.Exists(root)) return found;
+
+            string ToProject(string absolute) =>
+                projectFolder + absolute.Substring(root.Length).Replace('\\', '/');
+
+            foreach (var entry in Directory.GetFileSystemEntries(root).Where(e => !e.EndsWith(".meta")))
+            {
+                var name = Path.GetFileName(entry);
+                if (SdkLayout.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                found.Add(ToProject(entry) + (Directory.Exists(entry) ? "/" : ""));
+            }
+
+            foreach (var top in SdkLayout.Select(name => Path.Combine(root, name)).Where(Directory.Exists))
+            {
+                foreach (var asmdef in Directory.GetFiles(top, "*.asmdef", SearchOption.AllDirectories))
+                {
+                    var (name, _) = ReadPackageJson(asmdef);
+                    var sdkOwn = name != null && name.StartsWith("Metica", StringComparison.Ordinal)
+                                 && name.IndexOf("Abstraction", StringComparison.OrdinalIgnoreCase) < 0;
+                    if (sdkOwn) continue;
+
+                    // Its folder goes with it — unless that is one of the release's own top folders.
+                    var folder = Path.GetDirectoryName(asmdef);
+                    found.Add(string.Equals(folder, top, StringComparison.OrdinalIgnoreCase)
+                        ? ToProject(asmdef)
+                        : ToProject(folder) + "/");
+                }
+
+                foreach (var script in Directory.GetFiles(top, "*.cs", SearchOption.AllDirectories))
+                {
+                    string text;
+                    try { text = System.IO.File.ReadAllText(script); }
+                    catch { continue; }
+                    if (text.Contains(AbstractionsNamespace)) found.Add(ToProject(script));
+                }
+            }
+
+            // A path inside another one found goes with it.
+            return found.Distinct()
+                .Where(path => !found.Any(other => other != path && other.EndsWith("/") && path.StartsWith(other, StringComparison.Ordinal)))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Asks what to do with <paramref name="extras"/>: move them out of the SDK folder (into
+        /// one new folder under Assets, so an assembly among them never lands at the Assets root),
+        /// or delete them with the SDK. False on Cancel.
+        /// </summary>
+        private static bool HandleExtras(List<string> extras, string title)
+        {
+            var message =
+                "The old Metica SDK folder holds files that aren't part of the Metica SDK:\n\n" +
+                string.Join("\n", extras.Select(path => "  • " + path)) +
+                "\n\nMove them out to keep them (e.g. analytics abstractions the game uses) — they go to one new folder " +
+                "under Assets. Or delete them with the old SDK; if the game still needs the analytics abstractions, " +
+                "this step then adds the abstractions package.";
+
+            switch (EditorUtility.DisplayDialogComplex(title, message, "Move to Assets", "Cancel", "Delete with old SDK"))
+            {
+                case 1: return false;
+                case 2: return true;
+            }
+
+            var destination = AssetDatabase.GenerateUniqueAssetPath("Assets/Moved from MeticaSdk");
+            AssetDatabase.CreateFolder("Assets", Path.GetFileName(destination));
+
+            foreach (var extra in extras)
+            {
+                var source = extra.TrimEnd('/');
+                var target = AssetDatabase.GenerateUniqueAssetPath(destination + "/" + Path.GetFileName(source));
+                var error = AssetDatabase.MoveAsset(source, target);
+                MeticaIntegrationLog.Record(title, string.IsNullOrEmpty(error)
+                    ? $"Moved {source} → {target}"
+                    : $"Could not move {source}: {error}");
+                if (!string.IsNullOrEmpty(error)) return false;
+            }
+
+            AssetDatabase.Refresh();
+            return true;
         }
 
         private static void RemoveNext(Queue<MeticaInstall> queue, string title, Action done)

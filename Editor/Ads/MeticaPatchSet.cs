@@ -7,7 +7,8 @@ namespace GameDistrict.MeticaIntegrationTools
     /// Every edit the Ads flow makes to existing GD SDK files, in step order. Run inside
     /// <see cref="SourcePatcher.InMemory"/> on stock copies, the result is what a correctly
     /// patched file looks like; that is how the modified-file check tells "patched by this
-    /// tool" apart from "changed by hand".
+    /// tool" apart from "changed by hand". The AB Assignment library is one more variant: its
+    /// AdsManager, with RemoteConfigManager and the preferences left stock.
     /// </summary>
     internal static class MeticaPatchSet
     {
@@ -23,11 +24,13 @@ namespace GameDistrict.MeticaIntegrationTools
 
         /// <param name="form">The remote switch's keys: New or Both.</param>
         /// <param name="source">Where it reads them: Parameter or Json.</param>
-        public static List<string> ApplyAll(RemoteSwitchForm form, RemoteSwitchSource source)
+        /// <param name="split">What decides: MainAdNetwork (form and source apply) or the AB Assignment library.</param>
+        public static List<string> ApplyAll(RemoteSwitchForm form, RemoteSwitchSource source,
+            MeticaSplit split = MeticaSplit.MainAdNetwork)
         {
             var log = new List<string>();
-            log.AddRange(PatchCoreFilesStep.ApplyPatches(form, source));
-            log.AddRange(RemoteSwitchStep.ApplyPatches());
+            log.AddRange(PatchCoreFilesStep.ApplyPatches());
+            log.AddRange(RemoteSwitchStep.ApplyPatches(form, source, split));
             log.AddRange(FinishUpStep.ApplyPatches());
             return log;
         }

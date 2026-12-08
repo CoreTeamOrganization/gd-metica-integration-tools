@@ -89,7 +89,7 @@ namespace GameDistrict.MeticaIntegrationTools
 
         public static string Label(RemoteSwitchSource source) => source == RemoteSwitchSource.Parameter ? ParameterLabel : JsonLabel;
 
-        // ── The two dropdowns: the patch step's and the Remote switch window's ──
+        // ── The two dropdowns: the Remote Metica switch step's and the Remote Switch window's ──
 
         /// <summary>
         /// "Remote switch" — Keep both or Implement new — once there is UseMetica code (the old

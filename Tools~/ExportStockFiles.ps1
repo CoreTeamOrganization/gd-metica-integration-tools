@@ -55,6 +55,8 @@ $Paths = @(
     'Runtime/Scripts/Analytics/AnalyticsManager.cs',
     'Runtime/Scripts/Analytics/Services/AdjustAnalyticsNetwork.cs',
     'Runtime/Scripts/Consent/Core/ConsentManager.cs',                # 5.0 - 5.2: Metica consent in the fixed list
+    'Runtime/Scripts/Ads/Admob/AdNetworkAdmob.cs',              # AdMob events off the main thread
+    'Runtime/Scripts/Ads/Admob/AdmobRewarded.cs',
     'Runtime/Scripts/Configurations/SDKConfiguration.cs',       # Remote Metica switch
     'Runtime/Scripts/Ads/Core/IAdNetworkService.cs',            # not patched (the async cleanup step is gone); kept for Compare
     'Runtime/Scripts/Ads/Core/AdNetworkController.cs',

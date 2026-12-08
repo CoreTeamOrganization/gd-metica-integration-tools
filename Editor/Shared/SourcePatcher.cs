@@ -424,8 +424,28 @@ namespace GameDistrict.MeticaIntegrationTools
             File.WriteAllText(MeticaPaths.ToAbsolute(projectRelativePath), contents);
         }
 
+        /// <summary>
+        /// Deletes a file the tool wrote (on disk: with its .meta, after a backup). True when
+        /// there was one.
+        /// </summary>
+        public static bool Delete(string projectRelativePath)
+        {
+            if (_memory != null) return _memory.Remove(projectRelativePath);
+
+            var absolute = MeticaPaths.ToAbsolute(projectRelativePath);
+            if (!File.Exists(absolute)) return false;
+
+            Backup(projectRelativePath);
+            File.Delete(absolute);
+            if (File.Exists(absolute + ".meta")) File.Delete(absolute + ".meta");
+            return true;
+        }
+
         private static void Backup(string projectRelativePath)
         {
+            // A new file has nothing to keep.
+            if (!File.Exists(MeticaPaths.ToAbsolute(projectRelativePath))) return;
+
             try
             {
                 var target = Path.Combine(MeticaPaths.BackupRoot, projectRelativePath).Replace('\\', '/');

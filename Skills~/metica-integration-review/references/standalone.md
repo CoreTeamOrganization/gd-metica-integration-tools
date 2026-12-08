@@ -42,6 +42,15 @@ Metica runtime to `Assets/MeticaAds/` and (optionally) patched the game's own ad
 
 ## What to check, hard
 
+0. **With the AB Assignment library** (`Assets/MeticaAds/MeticaABAssignment.cs` present): the package
+   `com.abassignment.unity` is in the manifest; the game's fetch handler calls
+   `MeticaABAssignment.ReportRemoteConfig` after every fetch with the `metica_assignment` value only when it
+   came from the server (not `MeticaRemoteConfig.Apply` — that value is ignored now) → **blocker** if nothing
+   calls it (every device stays unassigned, so on MAX); `MeticaRemoteConfig.cs` has `ExternalSwitch`;
+   Use Remote Switch is on; `ShouldInitialize` runs before the game's `MaxSdk.InitializeSdk`; no other
+   `MaxSdk.SetUserId`; the game's own MAX show calls pass `MeticaRemoteConfig.TagPlacement(placement)`
+   (**warning** if not: Baseline revenue isn't tagged).
+
 1. **`MeticaRemoteConfig.Apply` / `ApplyAdsSettings` is called somewhere that runs** — from the
    game's remote config, after a fetch. If nothing calls it and Use Remote Switch is on →
    **blocker**: Metica never runs. With `Apply(bool)`, it must only be called when the key exists

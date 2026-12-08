@@ -27,6 +27,9 @@ namespace GameDistrict.MeticaIntegrationTools
         /// <summary>The AppLovin MAX version to install, or null when unset.</summary>
         public static string Max => NullIfEmpty(Load()?.MaxVersion);
 
+        /// <summary>The AB Assignment library version to install; the packaged default when unset.</summary>
+        public static string ABAssignment => NullIfEmpty(Load()?.ABAssignmentVersion) ?? ABAssignmentLibrary.DefaultVersion;
+
         /// <summary>
         /// Selects this project's own target-version asset, copying the packaged default into
         /// the project first if there is none yet — the packaged one is shared across every

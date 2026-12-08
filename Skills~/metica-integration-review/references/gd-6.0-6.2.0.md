@@ -8,13 +8,19 @@ and `MeticaSettings`. The switch, though, is **build-time**: a `UseMetica` flag 
 
 ## What the tool does here
 
-- **Remote Metica switch** step: points `AdsManager` at `MonetizationPreferences.MainAdNetwork`
-  (read once at ads init, Metica only for `Metica`), adds the `GameData { MainAdNetwork }` event
-  and the `(mainAdNetwork)` in the "as main AdNetwork" log, and drops the dead `SDKConfiguration`
-  field. The patch step adds the `MainAdNetwork` preference and the remote switch
-  (`PersistRemoteToggles` calling `PersistMainAdNetwork`, which reads `AdsSettings`'
-  `"MainAdNetwork"`) as in 5.x — see `gd-5.3-5.5.md`. These releases have no remote `UseMetica`
+- **Remote Metica switch** step (all of the switch, in one commit): the `MainAdNetwork`
+  preference and the remote switch (`PersistRemoteToggles` calling `PersistMainAdNetwork`, which
+  reads `"MainAdNetwork"`) as in 5.x — see `gd-5.3-5.5.md` — and `AdsManager` pointed at
+  `MonetizationPreferences.MainAdNetwork` (read once at ads init, Metica only for `Metica`), with
+  the `GameData { MainAdNetwork }` event, the `(mainAdNetwork)` in the "as main AdNetwork" log,
+  and the dead `SDKConfiguration` field dropped. The patch step doesn't touch `AdsManager` here.
+  These releases have no remote `UseMetica`
   of their own, so a first-time game here is in the New state.
+- **Patch** step, AdMob: these releases ship `RaiseAdEventsOnUnityMainThread = true; // MUST be
+  true`; the tool sets it to `false` (with its own comment) and queues the init handler onto
+  `ThreadDispatcher` (`MobileAds.Initialize(status => ThreadDispatcher.Enqueue(() =>
+  HandleInitCompleteAction(status)))`). The stock AdMob handlers already dispatch; see
+  `gd-5.3-5.5.md` for the rewarded check.
 - The tool's `MeticaInitializer` must **not** exist next to the SDK's async `AdNetworkMetica` —
   it would shadow `Analytics.MeticaInitializer` (6.2.x) or is unused (6.0.x initializes inline).
   The wrapper step skips it and fails if one is there.
@@ -31,3 +37,7 @@ and `MeticaSettings`. The switch, though, is **build-time**: a `UseMetica` flag 
 - AdUnitsSettings: the Metica section's **build target** platform fields set.
 - The SDK's Metica units against the game's AppLovin units: game additions to the AppLovin
   units that the SDK's Metica units lack.
+
+## With the AB Assignment library
+
+As in `gd-5.3-5.5.md` ("With the AB Assignment library").

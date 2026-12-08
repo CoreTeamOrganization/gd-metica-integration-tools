@@ -26,10 +26,42 @@ cover all of the list below.
 
 ### Analytics abstractions in the Metica SDK step (GD SDK v5)
 
+- [ ] Gradle row on Unity 6 (bundled 8.13): green with "Unity's bundled Gradle 8.13"; Unity 2022 (7.5.1): red.
+- [ ] Old Metica SDK folder with MeticaAnalyticsAbstractions (asmdef + IMeticaAnalytics.cs) inside: the step
+      lists it; Remove → Move to Assets → it lands in "Assets/Moved from MeticaSdk/", the old SDK goes, the
+      new one compiles. Delete with old SDK → the step then offers the abstractions package.
+- [ ] Applovin section without MRec (or Banner): Copy → Metica gets only the formats Applovin has; the step
+      passes and notes "Not in Applovin, so not copied: MRec".
 - [ ] METICA_ANALYTICS in Player settings, no abstractions package: the step shows the problem
       and "Add analytics abstractions"; it lands in Packages/ + manifest and Metica compiles.
 - [ ] Compile errors naming Metica.Analytics.Abstractions show as notes; they clear after it's added.
 - [ ] Pick the .tgz… and Open download folder work; GD SDK 6.2.2+ (own copy) never asks.
+
+### AB Assignment library (Remote Metica switch / Remote Switch window)
+
+- [ ] GD SDK 6.2.x: Decided by → AB Assignment library → Apply: the package lands (manifest + lock), then
+      MeticaABAssignment.cs and AdsManager's one-line pick + 2 tags; compiles; the step passes with the Firebase note.
+- [ ] Same on GD SDK 5.x (after the patch step) and 6.0.x (warning about the user id shows).
+- [ ] On a device, Firebase metica_assignment set: "[ABAssignment] Events go to Metica ingestion…", then at ads init
+      "AB Assignment: group …, route …", "Using … as main AdNetwork (Metica/MAX)", "Sent n event(s) to Metica (HTTP 202…)";
+      interstitial / rewarded placements start with metica| or baseline|; MAX route: MAX user id = device id.
+- [ ] Kill switch ("enabled": false): route MAX on every device, group label kept.
+- [ ] Back to Firebase MainAdNetwork: MeticaABAssignment.cs and the tags go, AdsManager reads MainAdNetwork; compiles.
+- [ ] A project with Newtonsoft.Json.dll under Assets: the step shows the duplicate problem.
+- [ ] Standalone: Remote Switch window → update MeticaRemoteConfig.cs / MeticaAdsManager.cs → Set up → compiles;
+      ShouldInitialize logs "from the AB Assignment library"; Remove MeticaABAssignment.cs → back to MainAdNetwork.
+
+### AdMob off the main thread (patch step, GD SDK)
+
+- [ ] GD SDK 6.x: Apply patches → AdNetworkAdmob has `RaiseAdEventsOnUnityMainThread = false; // Metica
+      Integration Tools…` and `MobileAds.Initialize(status => ThreadDispatcher.Enqueue(() => …))`;
+      AdmobRewarded unchanged; compiles. On a device with AdMob serving: init log, then a rewarded ad
+      gives the reward once (no "can only be called from the main thread" error); 6.2.5: the AdMob init
+      status event still arrives.
+- [ ] A game whose AdmobRewarded gives the reward on close (custom ShowRewarded with a dismissed
+      callback): those calls end up inside ThreadDispatcher.Enqueue; the step notes the Show handler to
+      check by hand; reward and dismiss both still reach the game.
+- [ ] GD SDK 5.x: neither file changes.
 
 ### Wrapper files: members the game added to the SDK
 
@@ -73,7 +105,7 @@ cover all of the list below.
       `UseMetica` Boolean parameter ("Remote config has the old UseMetica parameter…").
 - [ ] Converting, on a done step: both dropdowns still there, showing what the code has. Change
       Remote value JSON → Parameter → the step says "Convert the remote switch: JSON (AdsSettings) →
-      Parameter. Apply patches to convert…"; Apply converts it and it compiles; set it back to JSON →
+      Parameter. Apply the remote switch to convert…"; Apply converts it and it compiles; set it back to JSON →
       converts back. The same for Keep both ↔ Implement new, and both at once.
 - [ ] A PersistMainAdNetwork edited by hand + a conversion picked: Apply reports "isn't converted",
       the file is unchanged.
@@ -86,13 +118,22 @@ cover all of the list below.
       On a project without the patch step done it says why and Apply is off. Otherwise the same
       dropdowns as the step; Apply writes / converts the switch only (git diff: RemoteConfigManager
       and RemoteConfiguration only); the main window's step agrees afterwards.
-- [ ] Remote Switch window, stock GD SDK 6.0.x / 6.2.0 / 6.2.1+ (no Ads integration): lists what
-      Prepare adds; Prepare → git diff only MonetizationPreferences, AdsManager (and SDKConfiguration
-      on 6.0–6.2.0); compiles; the dropdowns show (6.2.1+: Keep both / Implement new asked). On a
+- [ ] Split steps, GD SDK 6.2.0: "Patch the existing SDK files" → git diff has no AdsManager,
+      MonetizationPreferences, RemoteConfigManager or RemoteConfiguration change; compiles. "Remote
+      Metica switch" lists the preference, the switch and the AdsManager read; Apply does nothing until
+      Remote value is picked; then all of it in one commit, compiles.
+- [ ] Split steps, GD SDK 5.x: after the patch step AdsManager has the Metica network with
+      `var useMetica = false; // … Remote Metica switch …` and compiles; the switch step turns it into
+      the MainAdNetwork read and adds GameData.
+- [ ] Split steps, 6.2.1+: the patch step leaves AdsManager alone; the switch step asks Keep both /
+      Implement new and moves AdsManager to MainAdNetwork.
+- [ ] Remote Switch window, stock GD SDK 6.0.x / 6.2.0 / 6.2.1+ (no Ads integration): the dropdowns
+      show at once (no Prepare); Apply → git diff only MonetizationPreferences, RemoteConfigManager,
+      AdsManager (+ RemoteConfiguration for JSON, SDKConfiguration on 6.0–6.2.0); compiles. On a
       device: "Using AppLovin as main AdNetwork (Unassigned)" first, GameData with MainAdNetwork in
       AppMetrica; after a fetch with MainAdNetwork = Metica and a relaunch, Metica.
 - [ ] Home: third card "Remote Switch" opens the window; its line matches the project (custom SDK,
-      Prepare first, needs the Ads integration, or the switch's state) and updates after Apply.
+      needs the patch step, not in place yet / not complete, or the switch's state) and updates after Apply.
 - [ ] Remote Switch window, custom SDK: no runtime → says so. An older MeticaRemoteConfig.cs →
       "isn't this tool's version" → Update asks, backs up, replaces. Pick Parameter / JSON (and Keep
       both for Parameter) → the snippet; Copy; pasted into the game's fetch handler it compiles with

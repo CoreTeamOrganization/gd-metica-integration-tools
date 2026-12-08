@@ -29,7 +29,9 @@ namespace GameDistrict.MeticaIntegrationTools
             "removed first, wherever it is — another version in Assets, Metica v1 or 2.x from the " +
             "Package Manager (com.metica.unity / com.metica.sdk.unity), v1's MeticaSdkConfiguration " +
             "asset — since two Metica SDKs side by side do not compile. Analytics abstractions and " +
-            "this tool are never touched. If the project then fails to compile for want of the " +
+            "this tool are never touched; files a game put inside the old SDK folder (analytics " +
+            "abstractions, say) are listed, and removal asks to move them out to Assets or delete them " +
+            "with the old SDK. If the project then fails to compile for want of the " +
             "analytics abstractions package (METICA_ANALYTICS set without it, or code using it), the " +
             "step adds com.metica.analytics.abstractions-1.0.0.tgz to Packages/ and the manifest — the " +
             "same as Package Manager's Add package from tarball. Then External Dependency Manager's Force Resolve pulls every Android library the " +
@@ -103,6 +105,12 @@ namespace GameDistrict.MeticaIntegrationTools
             {
                 result.Problem($"Old Metica found — remove it, then add {TargetVersion() ?? "the target version"}.");
                 foreach (var install in old) result.Problem("Remove: " + install.Label);
+
+                // A game's own files inside the old SDK folder: asked about on removal.
+                foreach (var install in old.Where(i => i.Kind == MeticaInstall.Source.Folder
+                                                       && i.Target.StartsWith("Assets/", System.StringComparison.Ordinal)))
+                foreach (var extra in MeticaInstalls.Extras(install.Target))
+                    result.Problem("Not Metica SDK (move out or delete — asked on removal): " + extra);
                 return result.Seal();
             }
 

@@ -1,0 +1,166 @@
+using AB.Assignment;
+using UnityEngine;
+
+namespace MeticaIntegration
+{
+    /// <summary>
+    /// Metica's AB Assignment library (com.abassignment.unity) decides Metica or MAX for each
+    /// device, from the Firebase parameter "metica_assignment" — in place of the stored
+    /// MainAdNetwork. Written by the Metica Integration Tools' Remote Switch window; delete
+    /// this file to go back to MainAdNetwork.
+    ///
+    /// <para>It plugs into <see cref="MeticaRemoteConfig"/>: from app start,
+    /// MeticaRemoteConfig.ShouldInitialize asks this file instead of the stored value, and
+    /// MeticaAdsManager tags placements through it. Your part: call
+    /// <see cref="ReportRemoteConfig"/> from your Firebase fetch handler (the window has the
+    /// lines), and tag the placements of your own MAX calls with <see cref="TagPlacement"/>.</para>
+    ///
+    /// <para>The group is decided the first time ShouldInitialize runs (your ads init): a value
+    /// that lands before then applies this session, a later one from the next. On the MAX route
+    /// MAX gets the user id Metica gets (<see cref="MeticaInitializer.UserId"/>) — so call
+    /// ShouldInitialize before MaxSdk.InitializeSdk, and set no other MAX user id.</para>
+    /// </summary>
+    public static class MeticaABAssignment
+    {
+        /// <summary>The Firebase Remote Config parameter (JSON) the library reads.</summary>
+        public const string RemoteKey = "metica_assignment";
+
+        private const string UserIdSource = "sdk_user_id";
+
+        private static bool _decided;
+        private static bool _runMetica;
+        private static string _mainAdNetwork;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSession()
+        {
+            _decided = false;
+            _maxOutcome = 0;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void Initialize()
+        {
+            var config = MeticaAdsConfig.Load();
+            if (config == null || string.IsNullOrEmpty(config.AppId) || string.IsNullOrEmpty(config.ApiKey))
+                MeticaAdsLog.LogError("AB Assignment: no App ID / API Key in MeticaAdsConfig — its events wait on the device until there are.");
+            else
+                ABAssignment.Initialize(new ABAssignmentOptions(config.AppId, config.ApiKey));
+
+            // Metica and MAX get this id, not ABAssignment.UserId: link the two so revenue can be joined to the group.
+            ABAssignment.ReportCustomId(MeticaInitializer.UserId, UserIdSource);
+
+            MeticaRemoteConfig.ExternalSwitch = StartAds;
+            MeticaRemoteConfig.PlacementTagger = TagPlacement;
+        }
+
+        /// <summary>
+        /// Call from your Firebase fetch handler, on the main thread, after every fetch —
+        /// before your other handlers. <paramref name="remoteValueOrNull"/>: the
+        /// "metica_assignment" value only when it came from the server (ValueSource.RemoteValue),
+        /// else null. Never put the parameter in your in-app defaults.
+        /// </summary>
+        public static void ReportRemoteConfig(bool fetchSucceeded, string remoteValueOrNull, string errorOrNull = null)
+        {
+            if (fetchSucceeded)
+                ABAssignment.ReportRemoteConfig(RemoteConfigStatus.Success, remoteValueOrNull, null);
+            else
+                ABAssignment.ReportRemoteConfig(RemoteConfigStatus.FetchFailed, null, string.IsNullOrEmpty(errorOrNull) ? "fetch failed" : errorOrNull);
+        }
+
+        /// <summary>The placement with the group in front ("metica|", "baseline|", "unassigned|"); unchanged before ads init.</summary>
+        public static string TagPlacement(string placement) =>
+            ABAssignment.TryGetCurrent(out _) ? ABAssignment.TagPlacement(placement) : placement;
+
+        /// <summary>
+        /// MeticaRemoteConfig.ShouldInitialize's answer, once per session, on the main thread:
+        /// decides the group, gives MAX the user id on the MAX route, and reports the start and
+        /// the outcome of the network that starts. <paramref name="mainAdNetwork"/>: "Metica",
+        /// "MAX" (Baseline) or "Unassigned", as reported in GameData.
+        /// </summary>
+        private static bool StartAds(out string mainAdNetwork)
+        {
+            if (_decided)
+            {
+                mainAdNetwork = _mainAdNetwork;
+                return _runMetica;
+            }
+
+            var assignment = ABAssignment.Current;
+            _decided = true;
+            _runMetica = assignment.RunMetica;
+            _mainAdNetwork = mainAdNetwork = assignment.Group == Group.Metica ? MeticaRemoteConfig.Metica
+                : assignment.Group == Group.Baseline ? MeticaRemoteConfig.Max
+                : MeticaRemoteConfig.Unassigned;
+
+            MeticaAdsLog.LogWarning($"AB Assignment: group {assignment.Label}, route {(_runMetica ? "Metica" : "MAX")}, " +
+                                    $"experiment \"{assignment.ExperimentId}\", source {assignment.ConfigSource}");
+
+            if (!_runMetica)
+            {
+                // The same id Metica gets, before your MAX code starts MAX; Metica sets it itself on its route.
+                MaxSdk.SetUserId(MeticaInitializer.UserId);
+                MaxSdkCallbacks.OnSdkInitializedEvent += OnMaxInitialized;
+            }
+
+            ABAssignment.ReportAdsInit(AdsInitStage.Started);
+            Watcher.Begin(_runMetica);
+            return _runMetica;
+        }
+
+        // MAX calls back off the main thread: keep the outcome, the watcher reports it.
+        private static volatile int _maxOutcome; // 0 none, 1 success, 2 failure
+
+        private static void OnMaxInitialized(MaxSdkBase.SdkConfiguration configuration)
+        {
+            MaxSdkCallbacks.OnSdkInitializedEvent -= OnMaxInitialized;
+            _maxOutcome = configuration != null && configuration.IsSuccessfullyInitialized ? 1 : 2;
+        }
+
+        /// <summary>
+        /// Reports the started network's outcome on the main thread: MAX's init event, or
+        /// AdNetworkMetica's user group once Metica's init has returned. Gives up after 35 s —
+        /// the library sends "pending_timeout" itself after 30.
+        /// </summary>
+        private sealed class Watcher : MonoBehaviour
+        {
+            private bool _metica;
+            private float _until;
+
+            public static void Begin(bool metica)
+            {
+                var go = new GameObject("MeticaABAssignment");
+                DontDestroyOnLoad(go);
+                go.hideFlags = HideFlags.HideAndDontSave;
+                var watcher = go.AddComponent<Watcher>();
+                watcher._metica = metica;
+                watcher._until = Time.realtimeSinceStartup + 35f;
+            }
+
+            private void Update()
+            {
+                if (_metica ? ReportMetica() : ReportMax()) Destroy(gameObject);
+                else if (Time.realtimeSinceStartup > _until) Destroy(gameObject);
+            }
+
+            private static bool ReportMax()
+            {
+                if (_maxOutcome == 0) return false;
+                if (_maxOutcome == 1) ABAssignment.ReportAdsInit(AdsInitStage.Succeeded);
+                else ABAssignment.ReportAdsInit(AdsInitStage.Failed, "MAX failed to initialize");
+                return true;
+            }
+
+            private static bool ReportMetica()
+            {
+                // "TRIAL" / "HOLDOUT" / "HOLDOUT_WITH_ERROR", "Initializing" until Metica's init returns.
+                var group = AdNetworkMetica.GetUserGroup;
+                if (string.IsNullOrEmpty(group) || group == "Initializing") return false;
+
+                var forcedHoldout = group == "HOLDOUT_WITH_ERROR";
+                ABAssignment.ReportAdsInit(AdsInitStage.Succeeded, null, forcedHoldout ? "HOLDOUT" : group, forcedHoldout);
+                return true;
+            }
+        }
+    }
+}

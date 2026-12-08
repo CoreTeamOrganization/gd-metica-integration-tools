@@ -7,7 +7,7 @@ These releases ship Metica **and** a remote switch: a `UseMetica` bool preferenc
 
 ## What the tool does here
 
-The patch step moves it to the three-state `MainAdNetwork` (`Unassigned` / `MAX` / `Metica`):
+The **Remote Metica switch** step moves it to the three-state `MainAdNetwork` (`Unassigned` / `MAX` / `Metica`):
 
 - `AdsManager` reads `MonetizationPreferences.MainAdNetwork.Get()` (empty → `Unassigned`),
   `useMetica = mainAdNetwork == "Metica"`, the log gets `(mainAdNetwork)`, `GameData` sends
@@ -15,11 +15,14 @@ The patch step moves it to the three-state `MainAdNetwork` (`Unassigned` / `MAX`
 - `RemoteConfigManager.PersistRemoteToggles` calls `PersistMainAdNetwork`, which stores what the
   fetched `AdsSettings`' `"MainAdNetwork"` string says (`"Unassigned"` / `"MAX"` / `"Metica"`, any
   casing; anything else refused with an error log). The SDK ships the old `"UseMetica"` code
-  itself, so the patch step asks here even on a brand-new game: **Keep both** (`"UseMetica"` still
+  itself, so the step asks here even on a brand-new game: **Keep both** (`"UseMetica"` still
   read when `MainAdNetwork` isn't there, through `EarlierUseMetica`) or **Implement new**
   (`MainAdNetwork` only), and **Parameter** or **JSON** for where the values are. Until both are
   picked the SDK's own line stays. See `gd-5.3-5.5.md` for the states, the details and the logs.
 - Every user starts `Unassigned` after the update (the bool is not carried over — by design).
+- **Patch** step, AdMob: as `gd-6.0-6.2.0.md` — the flag goes to `false` and the init handler through
+  `ThreadDispatcher`. On 6.2.5 that handler reads `Time.realtimeSinceStartup`: run off the main
+  thread it throws, so an undispatched init handler with the flag `false` is an **error**.
 - The **stock** SDK (not patched by the tool) reads only `"UseMetica"`: a Firebase set up with
   `"MainAdNetwork"` does nothing there.
 
@@ -39,3 +42,7 @@ skipped (6.2.x has `Analytics.MeticaInitializer`).
   business — don't flag it unless the abstractions are missing.
 - AdUnitsSettings Metica section: build target platform set.
 - The SDK's Metica units against the game's AppLovin units (game additions).
+
+## With the AB Assignment library
+
+As in `gd-5.3-5.5.md` ("With the AB Assignment library").
